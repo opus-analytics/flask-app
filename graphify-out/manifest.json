@@ -1,8 +1,8 @@
 {
   "app.py": {
-    "mtime": 1797796674.5751166,
-    "seen": 1797796721.2877717,
-    "ast_hash": "53fec4255158835e2955fe891924909d",
+    "mtime": 1797797493.3408363,
+    "seen": 1797797529.4237828,
+    "ast_hash": "4f1abbb309e2576e85a92b21197e6e55",
     "semantic_hash": ""
   },
   "models/surveys.py": {
@@ -18,9 +18,9 @@
     "semantic_hash": ""
   },
   "routes/user.py": {
-    "mtime": 1795546399.91151,
-    "seen": 1797796721.290809,
-    "ast_hash": "80b5197aba5ad895036d6b6c159744f6",
+    "mtime": 1797796814.6519752,
+    "seen": 1797797529.432083,
+    "ast_hash": "fd19700c92778d55bbff5ea925aecfed",
     "semantic_hash": ""
   },
   "static/js/form.js": {
@@ -126,9 +126,9 @@
     "semantic_hash": "2a127774a8c4cac740ab1d88df710ada"
   },
   "requirements.txt": {
-    "mtime": 1797796674.6132047,
-    "seen": 1797796721.2994523,
-    "ast_hash": "f56ee3205f2a078c5dfac9482a8e09c6",
+    "mtime": 1797797493.3862417,
+    "seen": 1797797529.446098,
+    "ast_hash": "c6ed7fbba2131bc3c4648cdc05bdcfba",
     "semantic_hash": ""
   },
   "step_by_step_process.md": {
@@ -161,23 +161,11 @@
     "ast_hash": "e1b7ac035705bec373ee756a8faad1d2",
     "semantic_hash": "e1b7ac035705bec373ee756a8faad1d2"
   },
-  "templates/account-form-upload.html": {
-    "mtime": 1753501575.4326632,
-    "seen": 1790868460.0562327,
-    "ast_hash": "8fda1a7525147967fea8df33bac08d31",
-    "semantic_hash": "8fda1a7525147967fea8df33bac08d31"
-  },
   "templates/account-form.html": {
     "mtime": 1753501575.4336622,
     "seen": 1790868460.0562327,
     "ast_hash": "68bb97bc5e41b4d66fddc0c3bd7a8e00",
     "semantic_hash": "68bb97bc5e41b4d66fddc0c3bd7a8e00"
-  },
-  "templates/account-not-premium-form.html": {
-    "mtime": 1753501575.4336622,
-    "seen": 1790868460.0562327,
-    "ast_hash": "4a4b9c4c1bf5e1094bbc178e9573b6fc",
-    "semantic_hash": "4a4b9c4c1bf5e1094bbc178e9573b6fc"
   },
   "templates/account-not-premium-no-job.html": {
     "mtime": 1753501575.4336622,
@@ -191,17 +179,11 @@
     "ast_hash": "852dd5a3f452599e27dadf4572ba085a",
     "semantic_hash": "852dd5a3f452599e27dadf4572ba085a"
   },
-  "templates/account-not-premium.html": {
-    "mtime": 1753501575.4346623,
-    "seen": 1790868460.0562327,
-    "ast_hash": "48d9e60edb3c267c79c2cce561cc959d",
-    "semantic_hash": "48d9e60edb3c267c79c2cce561cc959d"
-  },
   "templates/account.html": {
-    "mtime": 1781992707.3288052,
-    "seen": 1790868460.0562327,
-    "ast_hash": "3244846f16aafdc613c66490c28e55a4",
-    "semantic_hash": "3244846f16aafdc613c66490c28e55a4"
+    "mtime": 1797797493.3358266,
+    "seen": 1797797529.4490857,
+    "ast_hash": "7c032bfb30326cf134e176beef0cec28",
+    "semantic_hash": ""
   },
   "templates/analyze-company-data.html": {
     "mtime": 1753501575.4356613,
@@ -564,9 +546,9 @@
     "semantic_hash": ""
   },
   "tests/baseline_routes.json": {
-    "mtime": 1791848890.0204742,
-    "seen": 1795285255.9239755,
-    "ast_hash": "14dfe6e48cfd380248501443dad3a599",
+    "mtime": 1797797478.6627731,
+    "seen": 1797797529.432083,
+    "ast_hash": "4cb30d6eea3a2f6085dd6bc8b46bbadb",
     "semantic_hash": ""
   },
   "tests/riddlex/conftest.py": {
