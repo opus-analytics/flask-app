@@ -22,8 +22,6 @@ def verify_token(token):
     """
     try:
         # Decode the token using the secret key and algorithm
-        print(f"Verifying token: {token}")  # Debugging line to check the token being verified
-        print(f"Using secret key: {current_app.config['JWT_SECRET_KEY'][:15]}...")  # Debugging line to check the secret key
         print(f"Using algorithm: {current_app.config['JWT_ALGORITHM']}")
         
         payload = jwt.decode(token, current_app.config['JWT_SECRET_KEY'], algorithms=[current_app.config['JWT_ALGORITHM']])
