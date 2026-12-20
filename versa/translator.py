@@ -1,34 +1,36 @@
-"""Azure Translator wrapper for Versa. No Flask, no OpenAI, never logs text."""
+"""LLM translator for Versa (one chat call for all languages). No Flask, never logs text."""
+import json
 import os
 import re
-import time
 
-import requests
+from opus_api.services import llm
 
-SUPPORTED_CACHE = {"at": 0.0, "data": None}  # Microsoft's language list, cached 24h
-SUPPORTED_TTL = 24 * 3600
 MAX_LANGS = 10
 CODE_RE = re.compile(r"^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,4})?$")
-TOKEN_RE = re.compile(r"\[C\d+\]")
-
-
-def _endpoint():
-    return os.environ.get("AZURE_TRANSLATOR_ENDPOINT") or "https://api.cognitive.microsofttranslator.com"
+SUPPORTED = {
+    "ar": {"name": "Arabic", "nativeName": "العربية", "dir": "rtl"},
+    "de": {"name": "German", "nativeName": "Deutsch", "dir": "ltr"},
+    "es": {"name": "Spanish", "nativeName": "Español", "dir": "ltr"},
+    "fr": {"name": "French", "nativeName": "Français", "dir": "ltr"},
+    "hi": {"name": "Hindi", "nativeName": "हिन्दी", "dir": "ltr"},
+    "it": {"name": "Italian", "nativeName": "Italiano", "dir": "ltr"},
+    "pt": {"name": "Portuguese", "nativeName": "Português", "dir": "ltr"},
+    "ru": {"name": "Russian", "nativeName": "Русский", "dir": "ltr"},
+    "tr": {"name": "Turkish", "nativeName": "Türkçe", "dir": "ltr"},
+    "ur": {"name": "Urdu", "nativeName": "اردو", "dir": "rtl"},
+    "zh-Hans": {"name": "Chinese (Simplified)", "nativeName": "简体中文", "dir": "ltr"},
+}
+PROMPT = (
+    "Translate the markdown text below into each of these language codes: {codes}.\n"
+    "Keep markdown formatting and tokens like [C1], [C12] exactly as they are; do not translate them.\n"
+    'Return STRICTLY a JSON object mapping each language code to its translation, e.g. {{"fr": "..."}}. '
+    "No commentary.\n\nTEXT:\n"
+)
 
 
 def supported_languages():
-    """Returns {code: {name, nativeName, dir}}, or {} if the list cannot be fetched."""
-    if SUPPORTED_CACHE["data"] is not None and time.time() - SUPPORTED_CACHE["at"] < SUPPORTED_TTL:
-        return SUPPORTED_CACHE["data"]
-    try:
-        resp = requests.get(f"{_endpoint()}/languages",
-                            params={"api-version": "3.0", "scope": "translation"}, timeout=15)
-        resp.raise_for_status()
-        data = resp.json().get("translation", {})
-    except Exception:
-        return {}
-    SUPPORTED_CACHE.update(at=time.time(), data=data)
-    return data
+    """Returns {code: {name, nativeName, dir}}."""
+    return SUPPORTED
 
 
 def _clean(langs):
@@ -44,23 +46,20 @@ def _clean(langs):
     return out
 
 
-def _wrap(match):
-    tok = match.group(0)
-    return f'<mstrans:dictionary translation="{tok}">{tok}</mstrans:dictionary>'
-
-
-def _call(text, codes, key):
-    """One HTTP call. Returns {code: (text, error)}; raises on any transport or parse failure."""
-    headers = {"Ocp-Apim-Subscription-Key": key, "Content-Type": "application/json"}
-    region = os.environ.get("AZURE_TRANSLATOR_REGION", "").strip()
-    if region:
-        headers["Ocp-Apim-Subscription-Region"] = region
-    resp = requests.post(f"{_endpoint()}/translate",
-                         params=[("api-version", "3.0")] + [("to", c) for c in codes],
-                         headers=headers, json=[{"Text": TOKEN_RE.sub(_wrap, text)}], timeout=15)
-    resp.raise_for_status()
-    got = {t.get("to", "").lower(): t.get("text") for t in resp.json()[0].get("translations", [])}
-    return {c: (got[c.lower()], None) if c.lower() in got else (None, "failed") for c in codes}
+def _call(text, codes):
+    """One LLM call. Returns {code: (text, error)}; raises on any transport or parse failure."""
+    resp = llm.get_client().chat.completions.create(
+        model=llm.model(),
+        messages=[{"role": "user", "content": PROMPT.format(codes=", ".join(codes)) + text}],
+        response_format={"type": "json_object"},
+        temperature=0,
+    )
+    raw = resp.choices[0].message.content or ""
+    m = re.search(r"\{.*\}", raw, re.S)  # tolerate stray fences or prose around the object
+    data = json.loads(m.group(0)) if m else {}
+    got = {str(k).lower(): v for k, v in data.items()} if isinstance(data, dict) else {}
+    return {c: (got[c.lower()], None) if isinstance(got.get(c.lower()), str) and got[c.lower()].strip()
+            else (None, "failed") for c in codes}
 
 
 def translate_many(text, langs):
@@ -68,15 +67,14 @@ def translate_many(text, langs):
     codes, out = [], {}
     try:
         codes = _clean(langs)
-        key = os.environ.get("AZURE_TRANSLATOR_KEY", "").strip()
-        if not key:
+        if not os.environ.get("LLM_API_KEY"):
             out = {c: (None, "not_configured") for c in codes}
         else:
-            sup = {k.lower() for k in supported_languages()}
-            ok = [c for c in codes if CODE_RE.match(c) and (not sup or c.lower() in sup)][:MAX_LANGS]
+            sup = {k.lower() for k in SUPPORTED}
+            ok = [c for c in codes if CODE_RE.match(c) and c.lower() in sup][:MAX_LANGS]
             out = {c: (None, "unsupported") for c in codes if c not in ok}
             if ok:
-                out.update(_call(text, ok, key))
+                out.update(_call(text, ok))
     except Exception:
         pass
     for c in codes:
