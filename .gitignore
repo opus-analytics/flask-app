@@ -7,3 +7,4 @@ graphify-out/
 myenv/
 antenv/
 .pytest_cache/
+.env.azure.bak
