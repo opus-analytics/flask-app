@@ -112,17 +112,14 @@ def _raise(exc):
 
 
 def test_unconfigured_env_skips_to_catalog(monkeypatch):
-    for name in ("AZURE_OPENAI_ENDPOINT", "AZURE_OPENAI_KEY", "AZURE_OPENAI_DEPLOYMENT"):
-        monkeypatch.delenv(name, raising=False)
+    monkeypatch.delenv("LLM_API_KEY", raising=False)
     payload, source = q.generate_with_fallback(FRONTEND_JOB, "skills", "en")
     assert source == "catalog"
     assert payload == q.build_skill_catalog_questions(FRONTEND_JOB)
 
 
-def test_partially_configured_env_skips_to_catalog(monkeypatch):
-    monkeypatch.setenv("AZURE_OPENAI_ENDPOINT", "https://example.invalid")
-    monkeypatch.setenv("AZURE_OPENAI_KEY", "k")
-    monkeypatch.delenv("AZURE_OPENAI_DEPLOYMENT", raising=False)
+def test_unset_key_raises_ai_unavailable(monkeypatch):
+    monkeypatch.delenv("LLM_API_KEY", raising=False)
     with pytest.raises(q.AIUnavailable):
         q._call_openai("p")
 
@@ -244,9 +241,8 @@ class _FakeClient:
 
 
 def test_call_openai_uses_json_mode_with_injected_client(monkeypatch):
-    monkeypatch.setenv("AZURE_OPENAI_ENDPOINT", "https://example.invalid")
-    monkeypatch.setenv("AZURE_OPENAI_KEY", "test-key")
-    monkeypatch.setenv("AZURE_OPENAI_DEPLOYMENT", "dep")
+    monkeypatch.setenv("LLM_API_KEY", "test-key")
+    monkeypatch.setenv("LLM_MODEL", "dep")
     client = _FakeClient(json.dumps(VALID_QUESTIONS))
     payload, source = q.generate_with_fallback(FRONTEND_JOB, "screening", "en", client=client)
     assert source == "ai" and len(payload) == 3
@@ -256,15 +252,14 @@ def test_call_openai_uses_json_mode_with_injected_client(monkeypatch):
 
 
 def test_malformed_json_from_client_falls_back(monkeypatch):
-    monkeypatch.setenv("AZURE_OPENAI_ENDPOINT", "https://example.invalid")
-    monkeypatch.setenv("AZURE_OPENAI_KEY", "test-key")
-    monkeypatch.setenv("AZURE_OPENAI_DEPLOYMENT", "dep")
+    monkeypatch.setenv("LLM_API_KEY", "test-key")
+    monkeypatch.setenv("LLM_MODEL", "dep")
     _, source = q.generate_with_fallback(FRONTEND_JOB, "skills", "en", client=_FakeClient("{oops"))
     assert source == "catalog"
 
 
 def test_logs_never_contain_job_text_or_keys(monkeypatch, caplog):
-    monkeypatch.setenv("AZURE_OPENAI_KEY", "super-secret-key")
+    monkeypatch.setenv("LLM_API_KEY", "super-secret-key")
     secret_job = dict(FRONTEND_JOB, title="TopSecretTitleXYZ")
     monkeypatch.setattr(q, "_call_openai", _raise(RuntimeError("boom super-secret-key")))
     with caplog.at_level(logging.DEBUG, logger=q.logger.name):

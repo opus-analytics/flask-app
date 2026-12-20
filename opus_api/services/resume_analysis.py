@@ -1,4 +1,4 @@
-import openai
+from opus_api.services import llm
 import PyPDF2
 import docx2txt
 from opus_api.repositories.legacy_competency import get_competencies_hamza, get_job_info_from_db
@@ -9,13 +9,6 @@ import ast
 import pandas as pd
 
 class OpusResume:
-    def __init__(self, api_base: str, api_key: str, api_version: str = "2023-05-15") -> None:
-        """Initialize OpenAI API configuration"""
-        openai.api_type = "azure"
-        openai.api_base = api_base
-        openai.api_key = api_key
-        openai.api_version = api_version
-
     @staticmethod
     def extract_text_from_pdf(filepath: str) -> str:
         """Extracts text from a PDF file."""
@@ -45,11 +38,11 @@ class OpusResume:
         else:
             raise ValueError("Unsupported file type. Please use PDF or DOCX.")
 
-    def get_insights(self, test_table: str, engine: str = "opus-gpt4-32k", temperature: float = 0) -> str:
+    def get_insights(self, test_table: str, temperature: float = 0) -> str:
         """Generates insights from the provided data using OpenAI API."""
         try:
-            response = openai.ChatCompletion.create(
-                engine=engine,
+            response = llm.get_client().chat.completions.create(
+                model=llm.model(),
                 temperature=temperature,
                 messages=[
                     {"role": "system", "content": '''You are an AI assistant that generates insights from data.
@@ -57,7 +50,7 @@ class OpusResume:
                     {"role": "user", "content": test_table}
                 ]
             )
-            insights = response['choices'][0]['message']['content']
+            insights = response.choices[0].message.content
             return insights
         except Exception as e:
             raise ValueError(f"Error generating insights: {e}")
@@ -327,10 +320,6 @@ class OpusResume:
     
 
 class OpusJDAnalyzer(OpusResume):
-    def __init__(self, api_base: str, api_key: str, api_version: str = "2023-05-15"):
-        """Initialize OpenAI API configuration and inherit from OpusResume"""
-        super().__init__(api_base, api_key, api_version)
-
     @staticmethod
     def generate_prompts(resume_text: str, competencies: list) -> dict:
         """

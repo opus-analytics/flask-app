@@ -90,7 +90,7 @@ def versa_app(monkeypatch):
     import app as appmod
     from routes.auth import auth
     monkeypatch.setattr(auth, "verify_token_callback", lambda t: "u@x.com" if t == "t" else None)
-    monkeypatch.setattr(appmod, "client", fake_client({"candidates": [row("C1", "Jane Doe", 80)], "narrative": "[C1] ok"}))
+    monkeypatch.setattr(appmod.llm, "get_client", lambda **k: fake_client({"candidates": [row("C1", "Jane Doe", 80)], "narrative": "[C1] ok"}))
     return appmod
 
 

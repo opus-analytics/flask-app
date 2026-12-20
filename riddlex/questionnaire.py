@@ -2,7 +2,7 @@
 
 Python port of ``buildSkillQuestions`` / ``SKILL_CATALOG`` / ``skillId`` /
 ``buildQuestions`` / ``scoreSkills`` from
-``OpusReact/src/store/apis/riddlexMockServer.ts``, plus an Azure OpenAI layer
+``OpusReact/src/store/apis/riddlexMockServer.ts``, plus an LLM layer
 (``generate_with_fallback``) that always falls back to the catalog builders.
 
 Persistence of the generated questionnaire is wired elsewhere.
@@ -207,7 +207,7 @@ def build_screening_questions(job, lang="en"):
 
 
 # ---------------------------------------------------------------------------
-# Azure OpenAI layer
+# LLM layer (OpenAI-compatible)
 # ---------------------------------------------------------------------------
 
 SKILLS_PROMPT = (
@@ -231,12 +231,9 @@ SCREENING_PROMPT = (
     "Job title: {title}\nRequirements: {requirements}\nLocation: {location}\nJob type: {job_type}\n"
 )
 
-_ENV_VARS = ("AZURE_OPENAI_ENDPOINT", "AZURE_OPENAI_KEY", "AZURE_OPENAI_DEPLOYMENT")
-_API_VERSION = "2024-02-15-preview"
-
 
 class AIUnavailable(RuntimeError):
-    """Azure OpenAI is not configured; the catalog is used instead."""
+    """LLM is not configured (LLM_API_KEY unset); the catalog is used instead."""
 
 
 def _build_prompt(job, kind, lang):
@@ -256,25 +253,18 @@ def _build_prompt(job, kind, lang):
 
 
 def _call_openai(prompt, *, timeout=8, client=None):
-    """Call Azure OpenAI in JSON mode and return the parsed JSON response.
+    """Call the LLM in JSON mode and return the parsed JSON response.
 
-    Raises AIUnavailable when any of the AZURE_OPENAI_* env vars is unset.
+    Raises AIUnavailable when LLM_API_KEY is unset.
     """
-    env = {name: os.environ.get(name) for name in _ENV_VARS}
-    if not all(env.values()):
-        raise AIUnavailable("Azure OpenAI is not configured")
-    if client is None:
-        from openai import AzureOpenAI
+    if not os.environ.get("LLM_API_KEY"):
+        raise AIUnavailable("LLM is not configured")
+    from opus_api.services import llm
 
-        client = AzureOpenAI(
-            azure_endpoint=env["AZURE_OPENAI_ENDPOINT"],
-            api_key=env["AZURE_OPENAI_KEY"],
-            api_version=_API_VERSION,
-            timeout=timeout,
-            max_retries=0,
-        )
+    if client is None:
+        client = llm.get_client(timeout=timeout, max_retries=0)
     response = client.chat.completions.create(
-        model=env["AZURE_OPENAI_DEPLOYMENT"],
+        model=llm.model(),
         messages=[{"role": "user", "content": prompt}],
         response_format={"type": "json_object"},
         temperature=0.2,
