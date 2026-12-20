@@ -1146,7 +1146,6 @@ def dashboard():
 #             username = session.get('username')
 #             tenantid = '6b18344a-5dd4-4c5a-b955-c585da922019'
 #             client_id = '0227a726-59b5-4bb1-8e06-db339069aa19'
-#             client_secret = 'Us48Q~uf42f_tflzheJUDL8U-j3zQ4NOkf4hxcZ-'
 #             r = requests.post(url="https://opus-backend.azurewebsites.net/powerBIADDToken", headers={'Authorization': bearer_token}, data={'tenantid':'6b18344a-5dd4-4c5a-b955-c585da922019','grant_type':'client_credentials','client_id':'0227a726-59b5-4bb1-8e06-db339069aa19','client_secret':'Us48Q~uf42f_tflzheJUDL8U-j3zQ4NOkf4hxcZ-','resource':'https://analysis.windows.net/powerbi/api'})
 #             if r.status_code != 200:
 #                 return redirect(url_for('sign_in'))
