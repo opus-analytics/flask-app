@@ -67,3 +67,29 @@ def test_assessment_sql_aliases_give_dict_keys():
     assert all(set(r) == {"Id", "Title", "descr", "isCore"} for r in rows)
     for sql, _ in cur.calls:
         assert "AS Title" in sql and "AS isCore" in sql
+
+
+class _SqlCursor:
+    def __init__(self):
+        self.sql = []
+
+    def execute(self, sql, params=()):
+        self.sql.append(sql)
+
+    def fetchall(self):
+        return [(1, "t", "d", 0)]
+
+
+def test_ychart_selects_explicit_columns_not_tidb_row_id():
+    from opus_api.repositories import procedures
+    cur = _SqlCursor()
+    procedures.get_salaries_ychart(cur, "f", "j", "e", "c")
+    assert "SELECT *" not in cur.sql[0] and "my_row_id" not in cur.sql[0]
+    assert cur.sql[0].startswith("SELECT Job, Family, Years_of_Experience")
+
+
+def test_core_competency_reads_desc_column():
+    from opus_api.repositories import procedures
+    cur = _SqlCursor()
+    procedures.get_assessment(cur, 1, 2)
+    assert "`desc` AS descr" in cur.sql[-1]

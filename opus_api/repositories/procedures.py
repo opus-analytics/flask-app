@@ -10,6 +10,13 @@ def _all(cursor, sql, params=()):
     return cursor.fetchall()
 
 
+# Explicit list: TiDB shows the my_row_id key that Azure MySQL kept invisible, and the caller reads rows by position.
+_SALARY_COLS = (
+    "Job, Family, Years_of_Experience, H_20, L_20, H_21, L_21, H_22, L_22, H_23, L_23, "
+    "H_24, L_24, H_25, L_25, Country, DataPoints, H_26, L_26, Currency"
+)
+
+
 def get_salaries_country(cursor):
     return _all(cursor, "SELECT DISTINCT(Country) FROM salarydatabse ORDER BY Country")
 
@@ -37,7 +44,7 @@ def get_salaries_yexperience(cursor, job, country):
 def get_salaries_ychart(cursor, family, job, exp, country):
     return _all(
         cursor,
-        "SELECT * FROM salarydatabse WHERE Family=%s AND Job=%s AND Years_of_Experience=%s AND Country=%s",
+        "SELECT " + _SALARY_COLS + " FROM salarydatabse WHERE Family=%s AND Job=%s AND Years_of_Experience=%s AND Country=%s",
         (family, job, exp, country),
     )
 
@@ -61,7 +68,7 @@ def get_assessment(cursor, job_field, job_title):
             (job_field,),
         )
     core = "core_competency_pharmaceutical" if job_field == 13 else "core_competency"
-    return list(rows) + list(_all(cursor, f"SELECT Id, title AS Title, descr, 1 AS isCore FROM {core}"))
+    return list(rows) + list(_all(cursor, f"SELECT Id, title AS Title, `desc` AS descr, 1 AS isCore FROM {core}"))
 
 
 def get_results(cursor, username):
