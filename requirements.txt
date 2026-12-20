@@ -11,7 +11,6 @@ secure-smtplib
 bcrypt
 pandas
 stripe
-PrettyTable
 datetime
 xmltodict
 python_random_strings

@@ -9,7 +9,7 @@ from wtforms import FileField, SubmitField
 from werkzeug.utils import secure_filename
 import os
 import pandas as pd
-import requests, json
+import json
 from flask import Flask, request, jsonify
 import uuid
 
@@ -25,8 +25,6 @@ import io
 import tempfile
 import pandas as pd
 import stripe
-from prettytable import PrettyTable 
-from prettytable.colortable import ColorTable, Themes
 import datetime
 import xmltodict
 from python_random_strings import random_strings
@@ -212,19 +210,8 @@ def terms_of_use():
 @app.route("/sign-in", methods = ["GET","POST"])
 
 def sign_in():
-    email = request.form.get('User-Name')
-    password = request.form.get("Password")
-    r = requests.post(url="https://opus-backend.azurewebsites.net/authenticate", json={"username":email,"password":password})
-    if request.method == "POST":
-        if r.status_code == 200:
-            session['token'] = r.json()['token']
-            session['username'] = email
-            session['type'] = r.json()['user_type']
-            return redirect(url_for('dashboard'))
-        else:
-            print(r.status_code)
-            flash('Login Failed!','error')
-    return (render_template("sign-in.html"))
+    # Auth moved to the React app; legacy templates still link here.
+    return redirect(os.environ.get("FRONTEND_BASE_URL", "https://opusanalytics.ai").rstrip("/") + "/auth/sign-in")
 
 
 @app.route("/sign-up", methods = ["GET","POST"])
@@ -268,7 +255,7 @@ def sign_up():
 
 @app.route("/template")
 def template():
-        return render_template("email_template.html", link = "https://opus-analytics.azurewebsites.net/confirmed-mail/", title = "Welcome to Opus!", subTitle="Your Opus Account is Ready", message = "We're excited to welcome you to the Opus community! \nYour manager has created an Opus account for you.\nTo activate your account, please click on the button below:", btnText = "Activate Your Account")
+        return render_template("email_template.html", link = os.environ.get("FRONTEND_BASE_URL", "https://opusanalytics.ai").rstrip("/") + "/confirmed-mail/", title = "Welcome to Opus!", subTitle="Your Opus Account is Ready", message = "We're excited to welcome you to the Opus community! \nYour manager has created an Opus account for you.\nTo activate your account, please click on the button below:", btnText = "Activate Your Account")
 
 @app.route("/confirmation-mail")
 def confirmation_mail():
@@ -780,310 +767,6 @@ def choose_feature():
         return (render_template('choose-feature.html'))
 '''
 
-@app.route("/compare_resume_job", methods = ["GET","POST"])
-
-def compare_resume_job():
-    type = session.get('type')
-    username = ''
-    enable_multiple = False
-    has_job = True
-    token = session.get('token')
-    if token == None:
-        return redirect(url_for('sign_in'))
-    elif session.get('username') == None:
-        return redirect(url_for('sign_in'))
-    else:
-       username = session.get('username')
-       bearer_token = "Bearer " + token 
-       r =  requests.post(url="https://opus-openai.azurewebsites.net/compare/resume/translate", headers={'Authorization': bearer_token})
-       if r.status_code == 401:
-            return redirect(url_for('sign_in'))
-       else:
-        tag = "Upload one file and submit a job title!"
-        result = ''
-        job_title = request.form.get('field-2')
-        job_description = request.form.get('job_description')
-        language = request.form.get('Language') 
-        file = request.form.get('file-field')
-        if request.method == "POST":
-            file_ = request.files['file-field']       
-            file_name = secure_filename(file_.filename)     
-            file_.save(os.path.join(app.config['UPLOAD_FOLDER'], file_name))
-            test_file = open(os.path.join(app.config['UPLOAD_FOLDER'], file_name), "rb")
-            r = requests.post(url="https://opus-openai.azurewebsites.net/compare/resume/translate", headers={'Authorization': bearer_token},data = {"description" : job_title, "job_description" : job_description},  files={"analyze-files" : test_file})
-            if r.status_code == 200:
-                jsonData = json.dumps(r.json()[0])
-                resp = json.loads(jsonData)
-                if language == 'English':
-                    result = resp['message']['content']
-                    result = "</br>".join(result.split("\n"))
-                elif language == 'Arabic':
-                    result = resp['message']['contentAr']
-                    result = "<span dir='rtl'>" + result
-                    result = "</br>".join(result.split("\n"))
-                    result += "</span>"
-                else:
-                    result = resp['message']['contentFr']
-                    result = "</br>".join(result.split("\n"))
-                flash('Files Uploaded Successfully','success')
-            elif r.status_code == 403:
-                flash('You have used the free features five times. Please subscribe!','warning')
-            elif r.status_code == 500:
-                return redirect(url_for("sign_in"))
-            else:
-                flash('Invalid Data','error')
-                result = r.status_code
-            @after_this_request
-            def remove_file(response):
-                file_name = secure_filename(file_.filename)
-                os.remove(os.path.join(app.config['UPLOAD_FOLDER'], file_name))
-                return response
-    return (render_template("account-not-premium-form.html",result= result,tag=tag, enable_multiple = enable_multiple,username=username,has_job=has_job, type=type))
-
-
-# @app.route("/compare_resumes", methods = ["GET","POST"])
-
-# def compare_resumes():
-#     type = session.get('type')
-#     username = ''
-#     enable_multiple = True
-#     has_job = True
-#     token = session.get('token')
-#     if session.get('token') == None:
-#         return redirect(url_for('sign_in'))
-#     elif session.get('username') == None:
-#         return redirect(url_for('sign_in'))
-#     else : 
-#         username = session.get('username')
-#         bearer_token = "Bearer " + token 
-#         tag = "Upload two files and submit a job title!"
-#         result = ''
-#         job_title = request.form.get('field-2')
-#         job_description = request.form.get('job_description')
-#         files = []
-#         language = request.form.get('Language')
-#         if request.method == "POST":    
-#             files_form = request.files.getlist('file-field') 
-            
-#             for file in files_form:    
-#                 file_name = secure_filename(file.filename)
-#                 file.save(os.path.join(app.config['UPLOAD_FOLDER'], file_name))
-#                 file_saved = open(os.path.join(app.config['UPLOAD_FOLDER'], file_name), "rb")
-#                 files.append(("analyze-files",file_saved))
-#             r = requests.post(url="https://opus-openai.azurewebsites.net/compare/resumes/translate", headers= {'Authorization':bearer_token},data={"description" : job_title, "job_description" : job_description},  files=files)
-#             if r.status_code == 200:
-#                 jsonData = json.dumps(r.json()[0])
-#                 resp = json.loads(jsonData)
-#                 if language == 'English':
-#                     result = resp['message']['content']
-#                     result = "</br>".join(result.split("\n"))
-#                 elif language == 'Arabic':
-#                     result = resp['message']['contentAr']
-#                     result = "<span dir='rtl'>" + result
-#                     result = "</br>".join(result.split("\n"))
-#                     result += "</span>"
-#                 else:
-#                     result = resp['message']['contentFr']
-#                     result = "</br>".join(result.split("\n"))
-#                 flash('Files Uploaded Successfully','success')
-#             elif r.status_code == 403:
-#                 flash('You have used the free features five times. Please subscribe!','warning')
-#             elif r.status_code == 500:
-#                 return redirect(url_for("sign_in"))
-#             else:
-#                 flash('Invalid Data','error')
-#             @after_this_request
-#             def remove_file(response):
-#                 for file in files_form: 
-#                     file_name = secure_filename(file.filename)
-#                     os.remove(os.path.join(app.config['UPLOAD_FOLDER'], file_name))
-#                 return response
-#     return (render_template("account-not-premium-form.html",result= result,tag=tag,username=username,enable_multiple=enable_multiple,has_job=has_job,type=type))
-
-
-
-@app.route("/compare-resumes-job", methods = ["GET","POST"])
-
-def compare_resumes_job():
-    type = session.get('type')
-    username = ''
-    enable_multiple = True
-    has_job = True
-    token = session.get('token')
-    if session.get('token') == None:
-        return (render_template('404.html'))
-    elif session.get('username') == None:
-        return redirect(url_for('sign_in'))
-    else :
-        username = session.get('username')
-        bearer_token = "Bearer " + token 
-        tag = "Upload two files and submit a job title!"
-        result = ''
-        job_title = request.form.get('field-2')
-        job_description = request.form.get('job_description')
-        files = []
-        language = request.form.get('Language')
-        if request.method == "POST":    
-            files_form = request.files.getlist('file-field') 
-            
-            for file in files_form:    
-                file_name = secure_filename(file.filename)
-                file.save(os.path.join(app.config['UPLOAD_FOLDER'], file_name))
-                file_saved = open(os.path.join(app.config['UPLOAD_FOLDER'], file_name), "rb")
-                files.append(("analyze-files",file_saved))
-            r = requests.post(url="https://opus-openai.azurewebsites.net/compare/each/resume/translate", headers= {'Authorization':bearer_token},data={"description" : job_title, "job_description" : job_description},  files=files)
-            if r.status_code == 200:
-                jsonData = json.dumps(r.json()[0])
-                resp = json.loads(jsonData)
-                if language == 'English':
-                    result = resp['message']['content'].replace("{","").replace("}","").replace("]","").replace("[","").replace('"', '')
-                    result = "</br>".join(result.split("\n"))
-                    result = result.replace("pros:","<br/><b>Pros : </b><br/>").replace("cons:","<br/><b>Cons : </b><br/>")
-                elif language == 'Arabic':
-                    result = resp['message']['contentAr'].replace("{","").replace("}","").replace("]","").replace("[","").replace('"', '')
-                    result = "<span dir='rtl'>" + result
-                    result = "</br>".join(result.split("\n"))
-                    result = result.replace("الايجابيات:","<br/><b>الإيجابيات : </b><br/>").replace("pros:","<br/><b>الإيجابيات : </b><br/>").replace("سلبيات:","<br/><b>سلبيات : </b><br/>").replace("السلبيات:","<br/><b>سلبيات : </b><br/>")
-                    result += "</span>"
-                else:
-                    result = resp['message']['contentFr'].replace("{","").replace("}","").replace("]","").replace("[","").replace('"', '').replace("»","").replace("«","")
-                    result = "</br>".join(result.split("\n"))
-                    result = result.replace("pros","<br/><b>Pros :</b><br/>").replace("contre","<br/><b>Contre :</b><br/>").replace("Inconvénients","<br/><b>Inconvénients :</b><br/>").replace("pours","<br/><b>Pours :</b><br/>").replace("cons","<br/><b>Cons :</b><br/>")
-                flash('Files Uploaded Successfully','success')
-            elif r.status_code == 403:
-                flash('You have used the free features five times. Please subscribe!','warning')
-            elif r.status_code == 500:
-                return redirect(url_for("sign_in"))
-            else:
-                flash('Invalid Data','error')
-            @after_this_request
-            def remove_file(response):
-                for file in files_form: 
-                    file_name = secure_filename(file.filename)
-                    os.remove(os.path.join(app.config['UPLOAD_FOLDER'], file_name))
-                return response
-    return (render_template("account-not-premium-form.html",result= result,tag=tag,username=username,enable_multiple=enable_multiple,has_job=has_job,type=type))
-
-
-"""
-@app.route("/analyze-employees", methods = ["GET","POST"])
-
-def analyze_employees():
-    if session.get('token') == None:
-        return (render_template('404.html'))
-    else :
-        tag = "Upload one file for employees data to get analyzed!"
-        result = ''
-        file = request.form.get('file-field')
-        if request.method == "POST":
-            file_ = request.files['file-field']        
-            file_name = secure_filename(file_.filename)
-                    
-            file_.save(os.path.join(app.config['UPLOAD_FOLDER'], file_name))
-            test_file = open(os.path.join(app.config['UPLOAD_FOLDER'], file_name), "rb")
-            r = requests.post(url="https://opus-openai.azurewebsites.net/analyze/employees",files={"analyze-file" : test_file})
-            if r.status_code == 200:
-                jsonData = json.dumps(r.json()[0])
-                resp = json.loads(jsonData)
-                result = resp['message']['content']
-                result = "</br>".join(result.split("\n"))
-                flash('Files Uploaded Successfully','success')
-
-            else:
-                flash('Invalid Data','error')
-            @after_this_request
-            def remove_file(response):
-                file_name = secure_filename(file_.filename)
-                os.remove(os.path.join(app.config['UPLOAD_FOLDER'], file_name))
-                return response
-    return (render_template("analyze.html",result= result,tag=tag))
-
-"""
-
-@app.route("/analyze-company-data", methods = ["GET","POST"])
-
-def analyze_company_data():
-    results = []
-    type = session.get('type')
-    username = ''
-    token = session.get('token')
-    table = ''
-    json_array = []
-    if session.get('token') == None:
-        return redirect(url_for('sign_in'))
-    elif session.get('username') == None:
-        return redirect(url_for('sign_in'))
-    else :
-        username = session.get('username')
-        bearer_token = 'Bearer ' + token
-        tag = "Upload one file for employees data to get analyzed!"
-        primary_key = request.form.get('field-2')
-        measure = request.form.get('select')
-        files = []
-        if request.method == "POST":
-            files_form = request.files.getlist('file-field') 
-            
-            print(files_form)
-            for file in files_form:  
-                file_name = secure_filename(file.filename)
-                file.save(os.path.join(app.config['UPLOAD_FOLDER'], file_name))
-                file_saved = open(os.path.join(app.config['UPLOAD_FOLDER'], file_name), "rb")
-                files.append(("file",file_saved))
-            
-            print(bearer_token)
-            r = requests.post(url="https://opus-backend.azurewebsites.net/upload", headers={'Authorization': bearer_token}, data={'primary_key':primary_key,'uploader':token,'measure':measure},files=files)
-            print(r)
-            
-            if r.status_code == 200:
-                # print(r.json())
-                
-                for item in r.json().get("root", []):
-                    measure = item.get("measure", "")
-                    result = item.get("result", "")
-                    results.append(result)
-                    labels = result.split(";")[0]
-                    labels = labels.split(",")
-                    values = result.split(";")[1:]
-
-                    if len(values) > 0:
-                        myTable = PrettyTable(labels)
-                        myTable.title = measure 
-                        
-                        json_values = []
-                        for i in values:
-                            json_values.append(i.split(","))
-                            # myTable.add_row(i.split(","))
-                        myTable.align = "l"
-                        #myTable.border = True
-                        #myTable.padding_width = 3
-                        table += myTable.get_html_string(attributes={"class":"tbl"}, format=True)
-                    else:
-                        json_values.append(values)
-                    json_object = {
-                        "title": measure,
-                        "labels": labels,
-                        "values": json_values
-                    }
-                    json_array.append(json_object)
-                flash('Files Uploaded Successfully','success')
-            elif r.status_code == 403:
-                flash('You have used the free features five times. Please subscribe!','warning')
-            elif r.status_code == 401:
-                return redirect(url_for('sign_in'))
-            else:
-                flash('Invalid Data','error')
-            @after_this_request
-            def remove_file(response):
-                for file in files_form: 
-                    file_name = secure_filename(file.filename)
-                    os.remove(os.path.join(app.config['UPLOAD_FOLDER'], file_name))
-                return response
-            
-            print(json_array)       
-    return (render_template("account-form-upload.html",table= table,tag=tag,username=username,type=type, json_array=json_array))
-
-
-
 @app.route("/subscription", methods = ["GET","POST"])
 
 def subscription():
@@ -1128,47 +811,6 @@ def dashboard():
         
         # account-not-premium.html
     return (render_template("account.html",username=username,type=type,full_name=full_name,company_name=company_name))
-
-# """
-# def dashboard():
-#     username = ''
-#     embed_url = ''
-#     embed_token = ''
-#     report_id = ''
-#     type = session.get('type')
-#     if session.get('token') == None:
-#         return redirect(url_for('sign_in'))
-#     else:
-#         if session.get('username') == None:
-#             return redirect(url_for('sign_in'))
-#         elif type == 'Partner':
-#             bearer_token = 'Bearer ' + session.get('token')
-#             username = session.get('username')
-#             tenantid = '6b18344a-5dd4-4c5a-b955-c585da922019'
-#             client_id = '0227a726-59b5-4bb1-8e06-db339069aa19'
-#             r = requests.post(url="https://opus-backend.azurewebsites.net/powerBIADDToken", headers={'Authorization': bearer_token}, data={'tenantid':'6b18344a-5dd4-4c5a-b955-c585da922019','grant_type':'client_credentials','client_id':'0227a726-59b5-4bb1-8e06-db339069aa19','client_secret':'Us48Q~uf42f_tflzheJUDL8U-j3zQ4NOkf4hxcZ-','resource':'https://analysis.windows.net/powerbi/api'})
-#             if r.status_code != 200:
-#                 return redirect(url_for('sign_in'))
-#             else:
-#                 access_token = r.json().get("access_token")
-#                 workspace = '55661f01-33a3-4beb-aea1-f20245199f2f'
-#                 report_id = '507a6282-b50e-461d-97c1-e6d647a26a56'
-#                 report = requests.post(url="https://opus-backend.azurewebsites.net/powerBISingleReport", headers={'Authorization': bearer_token}, data={'workspace':workspace,'report':report_id,'token':access_token})
-#                 if report.status_code == 200:
-#                     embed_url = report.json().get("embedUrl")
-#                     dataset_id = 'f9403e03-fa1f-465e-bb2d-aab8b6b856f7'
-#                     generate_embed = requests.post(url="https://opus-backend.azurewebsites.net/powerBIGenerateToken", headers={'Authorization': bearer_token}, data={'workspace':workspace,'report':report_id,'token':access_token,'username':'hamza', 'datasets':dataset_id})
-#                     if generate_embed.status_code == 200:
-#                         embed_token = generate_embed.json().get("token")
-    
-#             return (render_template("account.html",username=username,type=type,embed_url=embed_url,embed_token=embed_token,report_id=report_id))
-#         else:
-#             username = session.get('username')
-        
-#         return (render_template("account-not-premium.html",username=username,type=type))
-
-# """
-
 
 @app.route("/api/payment", methods = ["GET","POST"])
 # Parse incoming request body as JSON and get Python dict

@@ -42,14 +42,6 @@
   "endpoint": "add_user"
  },
  {
-  "rule": "/analyze-company-data",
-  "methods": [
-   "GET",
-   "POST"
-  ],
-  "endpoint": "analyze_company_data"
- },
- {
   "rule": "/analyze-resume-hamza",
   "methods": [
    "POST"
@@ -231,22 +223,6 @@
    "POST"
   ],
   "endpoint": "calculate_competency_list"
- },
- {
-  "rule": "/compare-resumes-job",
-  "methods": [
-   "GET",
-   "POST"
-  ],
-  "endpoint": "compare_resumes_job"
- },
- {
-  "rule": "/compare_resume_job",
-  "methods": [
-   "GET",
-   "POST"
-  ],
-  "endpoint": "compare_resume_job"
  },
  {
   "rule": "/competency-results",
