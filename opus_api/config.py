@@ -6,10 +6,12 @@ class Config:
     SECRET_KEY = os.getenv('SECRET_KEY')
     # Database Configuration
     
-    MYSQL_HOST = 'opushhdb.mysql.database.azure.com'
-    MYSQL_DATABASE = 'opus_prod'
-    MYSQL_USER = 'opusadmin'
-    MYSQL_PASSWORD = '2LFwEprv4AfyXY1'
+    MYSQL_HOST = os.environ.get('MYSQL_HOST')
+    MYSQL_PORT = int(os.environ.get('MYSQL_PORT', 4000))
+    MYSQL_DATABASE = os.environ.get('MYSQL_DATABASE')
+    MYSQL_USER = os.environ.get('MYSQL_USER')
+    MYSQL_PASSWORD = os.environ.get('MYSQL_PASSWORD')
+    MYSQL_SSL_CA = os.environ.get('MYSQL_SSL_CA')
 
     # Flask-Mail Configuration (if you use it)
     MAIL_SERVER = 'smtp.office365.com'
@@ -20,6 +22,6 @@ class Config:
     MAIL_PASSWORD = os.getenv('MAIL_PASSWORD') 
     
     # JWT Configuration
-    JWT_SECRET_KEY = 'a1b5090514d27aec8b828fd56ea87d84bf3c349246d63918586635f6ebd7e4f0d90454165ccf4012ac0c778f511df1a405b94da69f9b7aea175c9549ab2388f6e0e5b2de3f29ccf4a248e7c32ab8beb442ad7e4c06aee3adf26da79da7ebcd85270eec19c79987def1d80cab3c5f86e93fbee39dc0609d198dbcc355ecd7102a' # IMPORTANT: Another strong, random key for JWTs
+    JWT_SECRET_KEY = os.environ.get('JWT_SECRET_KEY')
     JWT_ALGORITHM = 'HS256'
     JWT_ACCESS_TOKEN_EXPIRES_MINUTES = 30 # Token expiration time in minutes

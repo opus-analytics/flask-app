@@ -36,6 +36,7 @@ from opus_api.repositories.legacy_competency import get_competencies_hamza, get_
 import secrets
 from flask_cors import CORS
 from opus_api.config import Config
+from connectors.config import frontend_origins
 from opus_api import db as database
 from routes.auth import auth_bp, auth
 from versa.ranking import read_files, rank_candidates
@@ -50,12 +51,13 @@ from user_stats.tracker import track
 from werkzeug.utils import secure_filename
 from docx import Document
 import fitz # PyMuPDF
-from openai import AzureOpenAI
+from opus_api.services import llm
 import re
 from opus_api.services.graph_mailer import AzureGraphMailer
 import ast
 
-from opus_api.db import get_cursor, get_db
+from opus_api.db import get_cursor, get_db, connect_kwargs
+from opus_api.repositories import procedures
 
 app = Flask(__name__)
 # Pages live in templates/; moved email templates live in opus_api/templates/. Search both.
@@ -64,12 +66,12 @@ app.jinja_loader = jinja2.ChoiceLoader([
     jinja2.FileSystemLoader(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'templates')),
     jinja2.FileSystemLoader(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'opus_api', 'templates')),
 ])
-CORS(app, origins=['http://localhost:5173/*', "thankful-moss-0bffc760f.6.azurestaticapps.net", "kind-mushroom-05279770f.2.azurestaticapps.net"], supports_credentials=True)
+CORS(app, origins=frontend_origins() or ['https://opusanalytics.ai', 'https://www.opusanalytics.ai', 'http://localhost:5173'], supports_credentials=True)
 
 # Hamza's code
 # Assuming you have imported the `OpusResume` class and helper functions
-opus_resume = OpusResume(api_base='https://opusgptus2.openai.azure.com/', api_key=os.environ.get('AZURE_OPENAI_KEY', ''))
-opus_jd_analyzer = OpusJDAnalyzer(api_base='https://opusgptus2.openai.azure.com/', api_key=os.environ.get('AZURE_OPENAI_KEY', ''))
+opus_resume = OpusResume()
+opus_jd_analyzer = OpusJDAnalyzer()
 
 powerbi_blueprint = Blueprint('powerbi', __name__)
 
@@ -229,7 +231,7 @@ def sign_in():
 
 def sign_up():
     token = ''
-    connection = mysql.connector.connect(host='opus-server.mysql.database.azure.com',database='opus_prod',user='opusadmin',password='OAg@1234')
+    connection = mysql.connector.connect(**connect_kwargs())
     cursor = connection.cursor()
     full_name = request.form.get("Full-Name")
     email = request.form.get("Email-3")
@@ -277,7 +279,7 @@ def confirmation_mail():
 def confirmed_mail(token):
     try:
         email = s.loads(token, salt='email-confirm', max_age=3600)
-        connection = mysql.connector.connect(host='opus-server.mysql.database.azure.com',database='opus_prod',user='opusadmin',password='OAg@1234')
+        connection = mysql.connector.connect(**connect_kwargs())
         cursor = connection.cursor()   
         check_mail_query = f"UPDATE USERS SET verification_status = 'Verified' WHERE email = '{email}'"
         cursor.execute(check_mail_query)
@@ -514,7 +516,7 @@ def getUserState():
 @app.route("/add-competency", methods = ["POST"])
 def add_competency():
     data = request.get_json()
-    connection = mysql.connector.connect(host='opus-server.mysql.database.azure.com',database='opus_prod',user='opusadmin',password='OAg@1234')
+    connection = mysql.connector.connect(**connect_kwargs())
     cursor = connection.cursor() 
       
     create = f"INSERT INTO competency_assessment (name, jobFunction, jobTitle, monthsInRole, jobSkills, username, score) VALUES('{data['name']}', '{data['jobFunction']}', '{data['jobTitle']}', '{data['monthsInRole']}', '{data['jobSkills']}', '{data['username']}', '{data['score']}');"
@@ -528,12 +530,7 @@ def get_my_competencies():
     data = request.get_json()
     try:
         # Establish database connection
-        connection = mysql.connector.connect(
-            host='opus-server.mysql.database.azure.com',
-            database='opus_prod',
-            user='opusadmin',
-            password='OAg@1234'
-        )
+        connection = mysql.connector.connect(**connect_kwargs())
 
         # Create cursor object
         cursor = connection.cursor(dictionary=True)  # Use dictionary cursor for easy JSON conversion
@@ -567,7 +564,7 @@ def get_my_competencies():
 @app.route("/update-manager-competency", methods = ["POST"])
 def update_manager_competency():
     data = request.get_json()
-    connection = mysql.connector.connect(host='opus-server.mysql.database.azure.com',database='opus_prod',user='opusadmin',password='OAg@1234')
+    connection = mysql.connector.connect(**connect_kwargs())
     cursor = connection.cursor() 
       
     create = f"UPDATE competency_assessment_extra SET jobSkills = '{data['jobSkills']}', score='{data['score']}' where token='{data['token']}';"
@@ -581,12 +578,7 @@ def get_competencies():
     data = request.get_json()
     try:
         # Establish database connection
-        connection = mysql.connector.connect(
-            host='opus-server.mysql.database.azure.com',
-            database='opus_prod',
-            user='opusadmin',
-            password='OAg@1234'
-        )
+        connection = mysql.connector.connect(**connect_kwargs())
 
         # Create cursor object
         cursor = connection.cursor(dictionary=True)  # Use dictionary cursor for easy JSON conversion
@@ -1121,7 +1113,7 @@ def dashboard():
             return redirect(url_for('sign_in'))
         else:
             username = session.get('username')
-            connection = mysql.connector.connect(host='opus-server.mysql.database.azure.com',database='opus_prod',user='opusadmin',password='OAg@1234')
+            connection = mysql.connector.connect(**connect_kwargs())
             cursor = connection.cursor()
             query = f"SELECT full_name,company_name FROM USERS WHERE email = '{username}'"
             cursor.execute(query)
@@ -1257,18 +1249,13 @@ def salaries_functionality():
 def manage_users():
     username = session.get('username')
      # Establish database connection
-    connection = mysql.connector.connect(
-        host='opus-server.mysql.database.azure.com',
-        database='opus_prod',
-        user='opusadmin',
-        password='OAg@1234'
-    )
+    connection = mysql.connector.connect(**connect_kwargs())
 
     # Create cursor object
     cursor = connection.cursor(dictionary=True)  # Use dictionary cursor for easy JSON conversion
 
     # Execute query
-    cursor.execute(f"SELECT username, full_name FROM opus_prod.users where company_name='Manager' and admin_account='{username}';")
+    cursor.execute(f"SELECT username, full_name FROM users where company_name='Manager' and admin_account='{username}';")
 
     # Fetch results as a list of dictionaries
     results = cursor.fetchall()
@@ -1304,12 +1291,7 @@ def add_user():
     
     try:
         # Establish database connection
-        connection = mysql.connector.connect(
-            host='opus-server.mysql.database.azure.com',
-            database='opus_prod',
-            user='opusadmin',
-            password='OAg@1234'
-        )
+        connection = mysql.connector.connect(**connect_kwargs())
 
         # Cursor and prepared statement
         cursor = connection.cursor()
@@ -1357,12 +1339,7 @@ def get_my_competency():
     username = session.get('username')
     try:
         # Establish database connection
-        connection = mysql.connector.connect(
-            host='opus-server.mysql.database.azure.com',
-            database='opus_prod',
-            user='opusadmin',
-            password='OAg@1234'
-        )
+        connection = mysql.connector.connect(**connect_kwargs())
 
         # Create cursor object
         cursor = connection.cursor(dictionary=True)  # Use dictionary cursor for easy JSON conversion
@@ -1403,12 +1380,7 @@ def knowledge_graph_extra():
 
     try:
         # Establish database connection
-        connection = mysql.connector.connect(
-            host='opus-server.mysql.database.azure.com',
-            database='opus_prod',
-            user='opusadmin',
-            password='OAg@1234'
-        )
+        connection = mysql.connector.connect(**connect_kwargs())
 
         # Create cursor object
         cursor = connection.cursor(dictionary=True)  # Use dictionary cursor for easy JSON conversion
@@ -1443,12 +1415,7 @@ def knowledge_graph_extra_getId():
 
 
     # Establish database connection
-    connection = mysql.connector.connect(
-        host='opus-server.mysql.database.azure.com',
-        database='opus_prod',
-        user='opusadmin',
-        password='OAg@1234'
-    )
+    connection = mysql.connector.connect(**connect_kwargs())
 
     # Create cursor object
     cursor = connection.cursor(dictionary=True)  # Use dictionary cursor for easy JSON conversion
@@ -1486,12 +1453,7 @@ def get_competency_results():
     username = session.get('username')
     userType = session.get('company_name')
     # Establish database connection
-    connection = mysql.connector.connect(
-        host='opus-server.mysql.database.azure.com',
-        database='opus_prod',
-        user='opusadmin',
-        password='OAg@1234'
-    )
+    connection = mysql.connector.connect(**connect_kwargs())
 
     # Create cursor object
     cursor = connection.cursor()
@@ -1500,14 +1462,11 @@ def get_competency_results():
     # This is a simple example, you can pass more parameters as needed
     
     if userType == 'Manager':
-        cursor.execute(f"CALL opus_prod.get_results_manager('{username}');")
+        results = procedures.get_results_manager(cursor, username)
     elif userType == 'Contributor':
-        cursor.execute(f"CALL opus_prod.get_results('{username}');")
+        results = procedures.get_results(cursor, username)
     else:
-        cursor.execute(f"CALL opus_prod.get_results_admin('{username}');")
-    
-    # Fetch results
-    results = cursor.fetchall()
+        results = procedures.get_results_admin(cursor, username)
     # Check if any results were found
     if not results:
         return json.dumps({"error": "No data found."})
@@ -1671,12 +1630,7 @@ def add_competency_resume_jd():
     competencyId = data['competencyId']
     
      # Establish database connection
-    connection = mysql.connector.connect(
-        host='opus-server.mysql.database.azure.com',
-        database='opus_prod',
-        user='opusadmin',
-        password='OAg@1234'
-    )
+    connection = mysql.connector.connect(**connect_kwargs())
 
     # Create cursor object
     cursor = connection.cursor(dictionary=True)  # Use dictionary cursor for easy JSON conversion
@@ -1697,21 +1651,12 @@ def add_competency_resume_jd():
 # Open AI revamping
 # --- Configuration (replace with your actual keys and endpoints) ---
 UPLOAD_FOLDER = 'uploads'
-OPENAI_API_KEY = os.environ['OPENAI_API_KEY']  # from .env; fail fast if missing
-OPENAI_ENDPOINT = os.environ['OPENAI_ENDPOINT']
-OPENAI_DEPLOYMENT_ID = os.environ.get('OPENAI_DEPLOYMENT_ID', 'gpt-4.1')
 
 app.config['UPLOAD_FOLDER'] = UPLOAD_FOLDER
 
 # Ensure the upload folder exists
 os.makedirs(UPLOAD_FOLDER, exist_ok=True)
 
-# Initialize Azure OpenAI client with key-based authentication
-client = AzureOpenAI(
-    azure_endpoint=OPENAI_ENDPOINT,
-    api_key=OPENAI_API_KEY,
-    api_version="2024-12-01-preview",
-)
 
 # --- Versa endpoints: English answer only, translation is a separate step (versa/translator.py) ---
 def _versa_respond(content, candidates=None):
@@ -1748,7 +1693,7 @@ def _versa_ranked():
         return err
     try:
         content, candidates = rank_candidates(
-            client, OPENAI_DEPLOYMENT_ID, cvs,
+            llm.get_client(), llm.model(), cvs,
             request.form.get('description', ''), request.form.get('job_description', ''))
         return _versa_respond(content, candidates)
     except Exception as e:
@@ -1800,7 +1745,7 @@ def analyze_resume():
         """},
     ]
     try:
-        completion = client.chat.completions.create(model=OPENAI_DEPLOYMENT_ID, messages=messages)
+        completion = llm.get_client().chat.completions.create(model=llm.model(), messages=messages)
         return _versa_respond(completion.choices[0].message.content)
     except Exception as e:
         return jsonify({"error": f"An error occurred: {str(e)}"}), 500
@@ -1819,23 +1764,14 @@ def versa_languages():
 def get_salaries_country():
 
     # Establish database connection
-    connection = mysql.connector.connect(
-        host='opus-server.mysql.database.azure.com',
-        database='opus_prod',
-        user='opusadmin',
-        password='OAg@1234'
-    )
+    connection = mysql.connector.connect(**connect_kwargs())
 
     # Create cursor object
     cursor = connection.cursor()
 
     # Call stored procedure with username as parameter
     # This is a simple example, you can pass more parameters as needed
-    cursor.execute(f"CALL opus_prod.get_salaries_country();")
-    
-    
-    # Fetch results
-    results = cursor.fetchall()
+    results = procedures.get_salaries_country(cursor)
     
     # Add all results to a single list
     familyJobs = []
@@ -1862,23 +1798,14 @@ def get_salaries_family():
     country = data['countryName']
 
     # Establish database connection
-    connection = mysql.connector.connect(
-        host='opus-server.mysql.database.azure.com',
-        database='opus_prod',
-        user='opusadmin',
-        password='OAg@1234'
-    )
+    connection = mysql.connector.connect(**connect_kwargs())
 
     # Create cursor object
     cursor = connection.cursor()
 
     # Call stored procedure with username as parameter
     # This is a simple example, you can pass more parameters as needed
-    cursor.execute(f"CALL opus_prod.get_salaries_family('{country}');")
-    
-    
-    # Fetch results
-    results = cursor.fetchall()
+    results = procedures.get_salaries_family(cursor, country)
     
     # Add all results to a single list
     familyJobs = []
@@ -1907,23 +1834,14 @@ def get_salaries_jobs():
 
 
     # Establish database connection
-    connection = mysql.connector.connect(
-        host='opus-server.mysql.database.azure.com',
-        database='opus_prod',
-        user='opusadmin',
-        password='OAg@1234'
-    )
+    connection = mysql.connector.connect(**connect_kwargs())
 
     # Create cursor object
     cursor = connection.cursor()
 
     # Call stored procedure with username as parameter
     # This is a simple example, you can pass more parameters as needed
-    cursor.execute(f"CALL opus_prod.get_salaries_job('{ jobFamily }', '{country}');")
-    
-    
-    # Fetch results
-    results = cursor.fetchall()
+    results = procedures.get_salaries_job(cursor, jobFamily, country)
     
     # Add all results to a single list
     jobs = []
@@ -1953,23 +1871,14 @@ def get_salaries_experience():
     
 
     # Establish database connection
-    connection = mysql.connector.connect(
-        host='opus-server.mysql.database.azure.com',
-        database='opus_prod',
-        user='opusadmin',
-        password='OAg@1234'
-    )
+    connection = mysql.connector.connect(**connect_kwargs())
 
     # Create cursor object
     cursor = connection.cursor()
 
     # Call stored procedure with username as parameter
     # This is a simple example, you can pass more parameters as needed
-    cursor.execute(f"CALL opus_prod.get_salaries_yexperience('{jobFamily}', '{ jobTitle }', '{country}');")
-    
-    
-    # Fetch results
-    results = cursor.fetchall()
+    results = procedures.get_salaries_yexperience(cursor, jobTitle, country)
     
     # Add all results to a single list
     experience = []
@@ -2000,12 +1909,7 @@ def get_salaries_chart():
     country = data['countryName']
 
     # Establish database connection
-    connection = mysql.connector.connect(
-        host='opus-server.mysql.database.azure.com',
-        database='opus_prod',
-        user='opusadmin',
-        password='OAg@1234'
-    )
+    connection = mysql.connector.connect(**connect_kwargs())
 
     # Create cursor object
     cursor = connection.cursor()
@@ -2013,11 +1917,7 @@ def get_salaries_chart():
     # Call stored procedure with username as parameter
     # This is a simple example, you can pass more parameters as needed
 
-    cursor.execute(f"CALL opus_prod.get_salaries_ychart('{ familyJob }','{ jobTitle }','{ experience }', '{country}');")
-    
-    
-    # Fetch results
-    results = cursor.fetchall()
+    results = procedures.get_salaries_ychart(cursor, familyJob, jobTitle, experience, country)
         
     # Check if any results were found
     if not results:
@@ -2447,8 +2347,8 @@ def analyze_company_data_new():
     # 3. EXECUTE
     try:
 
-        completion = client.chat.completions.create(
-            model=OPENAI_DEPLOYMENT_ID,
+        completion = llm.get_client().chat.completions.create(
+            model=llm.model(),
             messages=messages,
             response_format={"type": "json_object"}
         )

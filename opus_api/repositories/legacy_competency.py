@@ -1,6 +1,8 @@
 import mysql.connector
 import pandas as pd
 import ast
+from opus_api.db import connect_kwargs
+from opus_api.repositories import procedures
 
 def get_job_info_from_db(connection,user_id):
     """
@@ -94,20 +96,7 @@ def get_competencies_hamza(connection,job_title,job_function,job_Skills,monthsIn
 
 
 def create_conn():
-     # Establishing the connection
-    # connection = mysql.connector.connect(
-    #     host="opusdb.mysql.database.azure.com ",     # or the IP address of your MySQL server
-    #     user="opusadmin", # your MySQL username
-    #     password="0pusdbuserpwd1!", # your MySQL password
-    #     database='slidedb' # the database you want to connect to
-    # )
-    
-    connection = mysql.connector.connect(
-        host='opus-server.mysql.database.azure.com',
-        user='opusadmin',
-        password='OAg@1234',
-        database='opus_prod'
-    )
+    connection = mysql.connector.connect(**connect_kwargs())
     
     return connection
 

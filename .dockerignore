@@ -1,0 +1,11 @@
+.env
+.env.*
+uploads/
+graphify-out/
+.git
+tests/
+__pycache__
+*.pyc
+static/images/OpusVideoFinal.mp4
+.venv
+venv

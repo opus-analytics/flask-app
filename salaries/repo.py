@@ -25,12 +25,12 @@ def overview_stats():
         "SELECT COUNT(DISTINCT NULLIF(TRIM(Country), '')) AS markets, "
         "COUNT(DISTINCT NULLIF(TRIM(Family), '')) AS families, "
         "COUNT(DISTINCT NULLIF(TRIM(Job), '')) AS jobs "
-        "FROM opus_prod.salarydatabse"
+        "FROM salarydatabse"
     )
     row = rows[0] if rows else {}
     value_rows = _fetch_all(
         "SELECT H_20, L_20, H_21, L_21, H_22, L_22, H_23, L_23, H_24, L_24, H_25, L_25, H_26, L_26 "
-        "FROM opus_prod.salarydatabse"
+        "FROM salarydatabse"
     )
     return {
         "markets": int(row.get("markets") or 0),
@@ -42,7 +42,7 @@ def overview_stats():
 
 def list_countries():
     rows = _fetch_all(
-        "SELECT DISTINCT TRIM(Country) AS value FROM opus_prod.salarydatabse "
+        "SELECT DISTINCT TRIM(Country) AS value FROM salarydatabse "
         "WHERE TRIM(Country) <> ''"
     )
     return [r["value"] for r in rows if r["value"]]
@@ -50,7 +50,7 @@ def list_countries():
 
 def list_families(country):
     rows = _fetch_all(
-        "SELECT DISTINCT TRIM(Family) AS value FROM opus_prod.salarydatabse "
+        "SELECT DISTINCT TRIM(Family) AS value FROM salarydatabse "
         "WHERE TRIM(Country) = %s AND TRIM(Family) <> ''",
         (country,),
     )
@@ -59,7 +59,7 @@ def list_families(country):
 
 def list_jobs(country, family):
     rows = _fetch_all(
-        "SELECT DISTINCT TRIM(Job) AS value FROM opus_prod.salarydatabse "
+        "SELECT DISTINCT TRIM(Job) AS value FROM salarydatabse "
         "WHERE TRIM(Country) = %s AND TRIM(Family) = %s AND TRIM(Job) <> ''",
         (country, family),
     )
@@ -68,7 +68,7 @@ def list_jobs(country, family):
 
 def list_experience(country, family, job):
     rows = _fetch_all(
-        "SELECT DISTINCT TRIM(Years_of_Experience) AS value, Job FROM opus_prod.salarydatabse "
+        "SELECT DISTINCT TRIM(Years_of_Experience) AS value, Job FROM salarydatabse "
         "WHERE TRIM(Country) = %s AND TRIM(Family) = %s",
         (country, family),
     )
@@ -80,7 +80,7 @@ def chart_rows(country, family, job, experience):
     """All rows for one (country, family, job, canonical experience); duplicates are averaged by the caller."""
     rows = _fetch_all(
         "SELECT Years_of_Experience, Job, H_20, L_20, H_21, L_21, H_22, L_22, H_23, L_23, H_24, L_24, H_25, L_25, H_26, L_26 "
-        "FROM opus_prod.salarydatabse "
+        "FROM salarydatabse "
         "WHERE TRIM(Country) = %s AND TRIM(Family) = %s",
         (country, family),
     )
@@ -98,7 +98,7 @@ def all_triples():
     Job titles are whitespace-normalised and the resulting triples deduplicated."""
     rows = _fetch_all(
         "SELECT DISTINCT TRIM(Country) AS country, TRIM(Family) AS family, Job AS job "
-        "FROM opus_prod.salarydatabse"
+        "FROM salarydatabse"
     )
     triples = [(r["country"], r["family"], normalize_text(r["job"])) for r in rows]
     return list(dict.fromkeys(triples))

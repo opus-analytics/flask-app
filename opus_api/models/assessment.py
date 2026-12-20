@@ -1,4 +1,5 @@
 from opus_api.db import get_cursor, get_db
+from opus_api.repositories import procedures
 import mysql.connector
 
 
@@ -106,11 +107,7 @@ class Assessment:
             cursor = connection.cursor()
             
             # 2. Define and Execute the Stored Procedure Call
-            sp_call = "CALL opus_prod.get_assessment(%s, %s);"
-            cursor.execute(sp_call, (jobFunction, jobTitle))
-            
-            # 3. Fetch all results
-            results = cursor.fetchall()
+            results = procedures.get_assessment(cursor, jobFunction, jobTitle)
             
             # 4. Map rows to dictionaries
             for row in results:
@@ -158,11 +155,7 @@ class Assessment:
             cursor = connection.cursor()
             
             # 2. Define and Execute the Stored Procedure Call
-            sp_call = "CALL opus_prod.get_assessment_job_titles(%s);"
-            cursor.execute(sp_call, (jobFunction,)) 
-            
-            # 3. Fetch all results
-            results = cursor.fetchall()
+            results = procedures.get_assessment_job_titles(cursor, jobFunction)
             
             print(results)
             
