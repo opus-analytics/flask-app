@@ -155,13 +155,13 @@ def terminate_contributor_subscription(cur, email, owner):
 
 # --- outbound mail cap --------------------------------------------------------------------------
 
-def mail_sent_since(recipient, since):
-    row = _one("SELECT COUNT(*) AS n FROM enable_mail_log WHERE recipient=%s AND created_at > %s", (recipient, since))
+def mail_sent_since(cap_key, since):
+    row = _one("SELECT COUNT(*) AS n FROM enable_mail_log WHERE cap_key=%s AND created_at > %s", (cap_key, since))
     return row["n"]
 
 
-def record_mail(cur, recipient, now):
-    cur.execute("INSERT INTO enable_mail_log (recipient, created_at) VALUES (%s, %s)", (recipient, now))
+def record_mail(cur, cap_key, now):
+    cur.execute("INSERT INTO enable_mail_log (cap_key, created_at) VALUES (%s, %s)", (cap_key, now))
 
 
 # --- contributor members -------------------------------------------------------------------------

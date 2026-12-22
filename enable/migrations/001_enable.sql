@@ -65,9 +65,10 @@ CREATE TABLE IF NOT EXISTS enable_reviews (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- Outbound Enable mail, counted per recipient to cap repeats (no more than 3 per recipient per 24 hours).
+-- cap_key: the recipient address for invite and notice mail; 'review:<contributor>:<recipient>' for review requests.
 CREATE TABLE IF NOT EXISTS enable_mail_log (
   id INT AUTO_INCREMENT PRIMARY KEY,
-  recipient VARCHAR(255) NOT NULL,
+  cap_key VARCHAR(512) NOT NULL,
   created_at DATETIME NOT NULL,
-  INDEX idx_enable_mail_recipient (recipient, created_at)
+  INDEX idx_enable_mail_cap (cap_key, created_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

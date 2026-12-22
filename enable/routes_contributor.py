@@ -192,7 +192,7 @@ def share_with_manager(assessment_id):
     expires = now + datetime.timedelta(days=mail.REVIEW_DAYS)
     with repo.transaction() as cur:
         review_id = repo.insert_review(cur, assessment_id, "manager", reviewer, tokens.hash_token(token), expires, now)
-    sent = mail.send_review_request(reviewer, _contributor_name(), row.get("job_title") or "", token)
+    sent = mail.send_review_request(reviewer, g.user_email, _contributor_name(), row.get("job_title") or "", token)
     return jsonify({"review": schemas.review_pending(review_id, "manager", reviewer, now), "emailSent": sent}), 201
 
 
@@ -216,7 +216,7 @@ def request_360(assessment_id):
     reviews = []
     sent_count = 0
     for review_id, addr, token in issued:
-        if mail.send_review_request(addr, name, title, token):
+        if mail.send_review_request(addr, g.user_email, name, title, token):
             sent_count += 1
         reviews.append(schemas.review_pending(review_id, "360", addr, now))
     return jsonify({"reviews": reviews, "emailsSent": sent_count}), 201

@@ -607,7 +607,7 @@ def test_mail_cap_is_per_recipient_and_rolls_over_after_24_hours(app_ctx, client
         assert mail_mod.send_notice(BOB, "Bob") is True
     assert mail_mod.send_notice(BOB, "Bob") is False
     assert mail_mod.send_notice(ANN, "Ann") is True                                           # other recipients unaffected
-    set_sql(db, "UPDATE enable_mail_log SET created_at = UTC_TIMESTAMP() - INTERVAL 25 HOUR WHERE recipient=%s", (BOB,))
+    set_sql(db, "UPDATE enable_mail_log SET created_at = UTC_TIMESTAMP() - INTERVAL 25 HOUR WHERE cap_key=%s", (BOB,))
     assert mail_mod.send_notice(BOB, "Bob") is True                                           # window has rolled over
     assert repo.mail_sent_since(BOB, __import__("datetime").datetime.utcnow() - __import__("datetime").timedelta(hours=24)) == 1
 
@@ -699,3 +699,25 @@ def test_reactivating_a_non_verified_existing_account_also_replaces_its_password
     stored, token_col = one(db, "SELECT password_hash, verification_token FROM users WHERE email=%s", (ANN,))
     assert stored != original and token_col is None
     assert "/enable/invite/" in mail_log[-1]["html"]
+
+
+def test_review_requests_are_capped_per_contributor_and_manager_not_per_manager(client, admin_a, mail_log, monkeypatch):
+    monkeypatch.setattr(mail_mod, "_cap_allows", REAL_CAP)
+    people = [ANN, BOB, "c3@corp.test", "c4@corp.test", "c5@corp.test"]
+    for email in people:
+        create_contributor(client, admin_a, email, fullName=email.split("@")[0].title())   # default manager mo@corp.test
+    headers = {}
+    for email in people:
+        headers[email] = contributor_headers(client, mail_log, email)
+    aids = {}
+    for email in people:
+        aids[email] = client.post("/api/enable/assessments", json=assessment_payload([rating(101, 3)], 5),
+                                  headers=headers[email]).get_json()["id"]
+    # five different contributors all reach the same manager
+    for email in people:
+        r = client.post(f"/api/enable/assessments/{aids[email]}/share", json={"email": "mo@corp.test"}, headers=headers[email])
+        assert r.status_code == 201 and r.get_json()["emailSent"] is True, email
+    # one contributor repeating: three mails in total go out, then the cap holds it back
+    flags = [client.post(f"/api/enable/assessments/{aids[ANN]}/share", json={"email": "mo@corp.test"},
+                         headers=headers[ANN]).get_json()["emailSent"] for _ in range(3)]
+    assert flags == [True, True, False]   # ANN already used one of its three above

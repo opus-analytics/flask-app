@@ -41,18 +41,19 @@ def _send(subject: str, to_email: str, html: str) -> bool:
         return False
 
 
-def _cap_allows(recipient: str, now=None) -> bool:
-    """Counts and records one outbound mail for this recipient. False when the 24-hour cap is already used up."""
+def _cap_allows(cap_key: str, now=None) -> bool:
+    """Counts and records one outbound mail under this key. False when the 24-hour cap is already used up."""
     now = now or datetime.datetime.utcnow()
-    if repo.mail_sent_since(recipient, now - datetime.timedelta(hours=24)) >= DAILY_CAP_PER_RECIPIENT:
+    if repo.mail_sent_since(cap_key, now - datetime.timedelta(hours=24)) >= DAILY_CAP_PER_RECIPIENT:
         return False
     with repo.transaction() as cur:
-        repo.record_mail(cur, recipient, now)
+        repo.record_mail(cur, cap_key, now)
     return True
 
 
-def _gated_send(to_email: str, subject: str, html: str) -> bool:
-    if not _cap_allows(to_email.lower()):
+def _gated_send(to_email: str, subject: str, html: str, cap_key: str = None) -> bool:
+    """Invite and notice mail are capped per recipient address; review requests pass their own cap_key."""
+    if not _cap_allows(cap_key or to_email.lower()):
         current_app.logger.warning("Enable mail skipped: daily cap reached for one recipient")
         return False
     return _send(subject, to_email, html)
@@ -96,7 +97,7 @@ def send_notice(to_email: str, full_name: str) -> bool:
     return _gated_send(to_email, "Opus Analytics - Enable access added", html)
 
 
-def send_review_request(to_email: str, contributor_name: str, job_title: str, token: str) -> bool:
+def send_review_request(to_email: str, contributor_email: str, contributor_name: str, job_title: str, token: str) -> bool:
     link = f"{frontend_origin()}/enable/review/{token}"
     who = contributor_name or "A contributor"
     role = f" for {job_title}" if job_title else ""
@@ -110,4 +111,5 @@ def send_review_request(to_email: str, contributor_name: str, job_title: str, to
         button="Give Feedback",
         link=link,
     )
-    return _gated_send(to_email, "Opus Analytics - Feedback requested on skills", html)
+    cap_key = f"review:{contributor_email.lower()}:{to_email.lower()}"  # per contributor and manager, not per manager
+    return _gated_send(to_email, "Opus Analytics - Feedback requested on skills", html, cap_key=cap_key)
