@@ -59,6 +59,7 @@ def contributor_headers(client, mail_log, email):
 
 
 def one(db, sql, params=()):
+    db.commit()  # end the previous read transaction so this read sees the app's latest commit
     cur = db.cursor()
     cur.execute(sql, params)
     return cur.fetchone()
@@ -421,3 +422,131 @@ def test_submit_review_is_atomic_single_use(app_ctx, client, admin_a, mail_log, 
         assert repo.submit_review(cur, review_id, ratings_json, 50, None, now) == 1
     with repo.transaction() as cur:
         assert repo.submit_review(cur, review_id, ratings_json, 50, None, now) == 0
+
+
+# --- coordinator follow-up: unverified accounts, reactivation, rate limits, PATCH guard, auth rules ----
+
+def _set_user(db, email, password_hash, status, name):
+    set_sql(db, "INSERT INTO users (email, password_hash, verification_status, created_at, full_name) "
+                "VALUES (%s, %s, %s, UTC_TIMESTAMP(), %s)", (email, password_hash, status, name))
+
+
+def test_existing_unverified_account_gets_an_invite_and_keeps_its_password(client, admin_a, mail_log, db):
+    original = bcrypt.hashpw(b"never-verified-pw", bcrypt.gensalt()).decode()
+    _set_user(db, ANN, original, "Pending", "Ann Old")
+    r = create_contributor(client, admin_a, ANN)
+    assert r.status_code == 201
+    assert r.get_json()["contributor"]["status"] == "invited" and r.get_json()["emailSent"] is True
+    assert "/enable/invite/" in mail_log[-1]["html"]
+    assert one(db, "SELECT password_hash FROM users WHERE email=%s", (ANN,))[0] == original  # not overwritten
+    accept_invite(client, mail_log, ANN, password="brand-new-pass-1")
+    assert one(db, "SELECT verification_status FROM users WHERE email=%s", (ANN,))[0] == "Verified"
+    assert login(client, ANN, password="brand-new-pass-1")
+
+
+def test_same_admin_reactivates_inactive_contributor_and_keeps_assessments(client, admin_a, mail_log, db):
+    create_contributor(client, admin_a, ANN)
+    ann_h = contributor_headers(client, mail_log, ANN)
+    aid = client.post("/api/enable/assessments", json=assessment_payload([rating(101, 4)], 5), headers=ann_h).get_json()["id"]
+    assert client.delete(f"{ADMIN_URL}/contributors/{ANN}", headers=admin_a).status_code == 200
+    r = create_contributor(client, admin_a, ANN, department="Operations", managerName="Ria", managerEmail="ria@corp.test")
+    assert r.status_code == 200, r.get_json()
+    body = r.get_json()
+    assert body["emailSent"] is True and body["contributor"]["status"] == "active"
+    assert body["contributor"]["department"] == "Operations" and body["contributor"]["managerEmail"] == "ria@corp.test"
+    assert "/auth/sign-in" in mail_log[-1]["html"] and "/enable/invite/" not in mail_log[-1]["html"]
+    assert one(db, "SELECT subscription_status FROM subscription WHERE email=%s AND subscription='Enable-Contributor'", (ANN,))[0] == "Active"
+    assert client.get("/api/enable/assessments", headers=ann_h).get_json()[0]["id"] == aid
+
+
+def test_reactivating_a_never_activated_contributor_sends_a_fresh_invite(client, admin_a, mail_log):
+    create_contributor(client, admin_a, ANN)
+    old = token_from_mail(mail_log, ANN)
+    client.delete(f"{ADMIN_URL}/contributors/{ANN}", headers=admin_a)
+    r = create_contributor(client, admin_a, ANN)
+    assert r.status_code == 200 and r.get_json()["contributor"]["status"] == "invited"
+    new = token_from_mail(mail_log, ANN)
+    assert new != old
+    assert client.get(f"/api/enable/invite/{old}").status_code == 404
+    assert client.get(f"/api/enable/invite/{new}").status_code == 200
+
+
+def test_reactivation_is_only_for_the_same_admins_inactive_contributor(client, admin_a, admin_b, mail_log):
+    create_contributor(client, admin_a, ANN)
+    assert create_contributor(client, admin_a, ANN).status_code == 409          # active: 409
+    assert create_contributor(client, admin_b, ANN).status_code == 409          # other admin's: 409
+    client.delete(f"{ADMIN_URL}/contributors/{ANN}", headers=admin_a)
+    assert create_contributor(client, admin_b, ANN).status_code == 409          # still other admin's: 409
+    assert create_contributor(client, admin_a, ANN).status_code == 200          # same admin: reactivates
+
+
+def test_share_is_limited_to_ten_an_hour_per_user(client, admin_a, mail_log):
+    create_contributor(client, admin_a, ANN)
+    create_contributor(client, admin_a, BOB, fullName="Bob Lee")
+    ann_h = contributor_headers(client, mail_log, ANN)
+    bob_h = contributor_headers(client, mail_log, BOB)
+    aid = client.post("/api/enable/assessments", json=assessment_payload([rating(101, 3)], 5), headers=ann_h).get_json()["id"]
+    bid = client.post("/api/enable/assessments", json=assessment_payload([rating(101, 3)], 5), headers=bob_h).get_json()["id"]
+    for i in range(10):
+        assert client.post(f"/api/enable/assessments/{aid}/share", json={"email": f"m{i}@corp.test"}, headers=ann_h).status_code == 201
+    r = client.post(f"/api/enable/assessments/{aid}/share", json={"email": "m99@corp.test"}, headers=ann_h)
+    assert r.status_code == 429 and r.get_json()["message"].startswith("Too many requests")
+    # the limit is per user, so Bob is unaffected
+    assert client.post(f"/api/enable/assessments/{bid}/share", json={"email": "m@corp.test"}, headers=bob_h).status_code == 201
+
+
+def test_360_is_limited_to_ten_an_hour_per_user(client, admin_a, mail_log):
+    create_contributor(client, admin_a, ANN)
+    ann_h = contributor_headers(client, mail_log, ANN)
+    aid = client.post("/api/enable/assessments", json=assessment_payload([rating(101, 3)], 5), headers=ann_h).get_json()["id"]
+    for i in range(10):
+        assert client.post(f"/api/enable/assessments/{aid}/360", json={"emails": [f"p{i}@corp.test"]}, headers=ann_h).status_code == 201
+    assert client.post(f"/api/enable/assessments/{aid}/360", json={"emails": ["x@corp.test"]}, headers=ann_h).status_code == 429
+
+
+def test_endpoint_analysis_is_limited_to_twenty_an_hour(client, admin_a, mail_log, monkeypatch):
+    create_contributor(client, admin_a, ANN)
+    ann_h = contributor_headers(client, mail_log, ANN)
+    aid = client.post("/api/enable/assessments", json=assessment_payload([rating(101, 3)], 5), headers=ann_h).get_json()["id"]
+    reply = json.dumps({"ratings": [{"index": 1, "rating": 2}], "summary": "ok"})
+    monkeypatch.setattr(llm_module, "get_client", fake_llm(reply))
+    for _ in range(20):
+        assert client.post(f"/api/enable/assessments/{aid}/endpoints", data={"jobDescription": "x"}, headers=ann_h).status_code == 200
+    assert client.post(f"/api/enable/assessments/{aid}/endpoints", data={"jobDescription": "x"}, headers=ann_h).status_code == 429
+
+
+def test_resend_invite_is_limited_to_five_an_hour_per_admin(client, admin_a, mail_log):
+    create_contributor(client, admin_a, ANN)
+    for _ in range(5):
+        assert client.post(f"{ADMIN_URL}/contributors/{ANN}/resend-invite", headers=admin_a).status_code == 200
+    assert client.post(f"{ADMIN_URL}/contributors/{ANN}/resend-invite", headers=admin_a).status_code == 429
+
+
+def test_patch_cannot_rename_a_pre_existing_account(client, admin_a, db):
+    _set_user(db, ANN, bcrypt.hashpw(b"pw-existing-1", bcrypt.gensalt()).decode(), "Verified", "Ann Old")
+    create_contributor(client, admin_a, ANN)
+    r = client.patch(f"{ADMIN_URL}/contributors/{ANN}", json={"fullName": "Someone Else"}, headers=admin_a)
+    assert r.status_code == 409 and "existed before" in r.get_json()["message"]
+    assert client.patch(f"{ADMIN_URL}/contributors/{ANN}", json={"fullName": "Ann Old"}, headers=admin_a).status_code == 200
+    assert client.patch(f"{ADMIN_URL}/contributors/{ANN}", json={"department": "Ops"}, headers=admin_a).status_code == 200
+
+
+def test_managed_contributor_loses_access_when_admin_is_inactive(client, admin_a, mail_log, db):
+    create_contributor(client, admin_a, ANN)
+    ann_h = contributor_headers(client, mail_log, ANN)
+    assert client.get("/api/enable/assessments", headers=ann_h).status_code == 200
+    set_sql(db, "UPDATE subscription SET subscription_status='Terminated' WHERE email=%s AND subscription='Enable'", (ADMIN_A,))
+    r = client.get("/api/enable/assessments", headers=ann_h)
+    assert r.status_code == 403 and "manages you" in r.get_json()["message"]
+    set_sql(db, "UPDATE subscription SET subscription_status='Active' WHERE email=%s AND subscription='Enable'", (ADMIN_A,))
+    assert client.get("/api/enable/assessments", headers=ann_h).status_code == 200
+
+
+def test_legacy_contributor_without_owner_keeps_access_owned_by_itself(client, make_headers, db):
+    legacy = "legacy@corp.test"
+    h = make_headers(legacy, subscription="Enable-Contributor")
+    set_sql(db, "UPDATE subscription SET owner=NULL WHERE email=%s AND subscription='Enable-Contributor'", (legacy,))
+    assert client.get("/api/enable/assessments", headers=h).status_code == 200
+    r = client.post("/api/enable/assessments", json=assessment_payload([rating(101, 3)], 2), headers=h)
+    assert r.status_code == 201
+    assert one(db, "SELECT owner_email FROM enable_assessments WHERE user_email=%s", (legacy,))[0] == legacy

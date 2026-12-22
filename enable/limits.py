@@ -5,7 +5,7 @@ per process unless RATELIMIT_STORAGE_URI is set.
 """
 import os
 
-from flask import jsonify
+from flask import g, jsonify
 from flask_limiter import Limiter, RateLimitExceeded
 from flask_limiter.util import get_remote_address
 
@@ -22,6 +22,16 @@ limiter = Limiter(
 
 limit_get = limiter.limit(GET_LIMIT)
 limit_post = limiter.limit(POST_LIMIT)
+
+
+def _user_key():
+    """Authenticated caller's email (set by the auth decorator, which must run before the limit)."""
+    return g.get("user_email") or g.get("admin_email") or get_remote_address()
+
+
+def user_limit(value: str):
+    """Per-user limit for mail- and LLM-sending routes. Place it INSIDE the auth decorator."""
+    return limiter.limit(value, key_func=_user_key)
 
 
 def register_rate_limit_handler(bp):

@@ -1,7 +1,7 @@
 """All SQL for the Enable feature. Every value is a bound parameter; times are passed in as UTC.
 
 Catalog reads reuse opus_api/repositories/procedures.py (get_assessment) for skills. Job-function
-names come from table `job_functionality` (NOT verified against the live DB; see JOB_FUNCTION_TABLE).
+names come from table `job_functionality` (see JOB_FUNCTION_TABLE).
 """
 import json
 from contextlib import contextmanager
@@ -11,7 +11,7 @@ from opus_api.repositories import procedures
 
 ADMIN_PRODUCT = "Enable"
 CONTRIBUTOR_PRODUCT = "Enable-Contributor"
-JOB_FUNCTION_TABLE = "job_functionality"  # ASSUMPTION: columns Id, title, descr; confirm before deploy
+JOB_FUNCTION_TABLE = "job_functionality"  # columns Id, title, descr (confirmed against the production schema dump)
 
 
 def _cursor():
@@ -117,6 +117,23 @@ def insert_contributor_subscription(cur, email, owner, now):
         "VALUES (%s, %s, 'Active', %s, NULL, NULL, %s, 'enable')",
         (email, CONTRIBUTOR_PRODUCT, now, owner),
     )
+
+
+def reactivate_contributor_subscription(cur, email, owner, now):
+    """Set the contributor's subscription back to Active; insert one if the row was never created."""
+    cur.execute(
+        "UPDATE subscription SET subscription_status='Active' "
+        "WHERE email=%s AND subscription=%s AND owner=%s",
+        (email, CONTRIBUTOR_PRODUCT, owner),
+    )
+    if cur.rowcount == 0 and _has_no_contributor_row(cur, email, owner):
+        insert_contributor_subscription(cur, email, owner, now)
+
+
+def _has_no_contributor_row(cur, email, owner):
+    cur.execute("SELECT COUNT(*) AS n FROM subscription WHERE email=%s AND subscription=%s AND owner=%s",
+                (email, CONTRIBUTOR_PRODUCT, owner))
+    return cur.fetchone()["n"] == 0
 
 
 def terminate_contributor_subscription(cur, email, owner):

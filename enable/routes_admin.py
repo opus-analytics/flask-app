@@ -8,6 +8,7 @@ from flask import g, jsonify, request
 
 from . import enable_bp, mail, repo, schemas, tokens, validation
 from .auth import admin_required
+from .limits import user_limit
 from .errors import ApiError
 from .scoring import RATING_POINTS
 
@@ -30,6 +31,11 @@ def _member_or_404(email):
     if member is None:
         raise ApiError(404, "Contributor not found.")
     return member
+
+
+def _pre_existing(member):
+    """Account that already existed when the admin added it: created and 'activated' in the same request."""
+    return member["activated_at"] is not None and member["activated_at"] == member["created_at"]
 
 
 def _contributor_json(member):
@@ -63,24 +69,32 @@ def create_contributor():
     manager_name = validation.optional_text(body.get("managerName"), "Manager name")
     manager_email = validation.email(body.get("managerEmail"), "Manager email", required=False)
     admin = g.admin_email
+    now = _now()
 
     if email == admin or repo.subscription_products(email, [repo.ADMIN_PRODUCT]):
         raise ApiError(409, "This email belongs to an Enable admin account.")
-    if repo.subscription_products(email, [repo.CONTRIBUTOR_PRODUCT]) or repo.member_owner(email):
-        raise ApiError(409, "This email is already an Enable contributor.")
+    owner_of = repo.member_owner(email)
+    if owner_of is not None and owner_of != admin:
+        raise ApiError(409, "This email is already an Enable contributor of another company.")
+    if owner_of == admin:
+        member = repo.member_for_owner(admin, email)
+        if schemas.status_of(member) != "inactive":
+            raise ApiError(409, "This email is already an Enable contributor.")
+        return _reactivate(member, department, manager_name, manager_email, now)
+    if repo.subscription_products(email, [repo.CONTRIBUTOR_PRODUCT]):
+        raise ApiError(409, "This email already has an Enable-Contributor subscription.")
 
-    now = _now()
-    existing = repo.find_user(email)
-    token = token_hash = expires = activated = None
-    if existing is None:
-        token = tokens.new_token()
-        token_hash = tokens.hash_token(token)
-        expires = now + datetime.timedelta(days=mail.INVITE_DAYS)
-    else:
-        activated = now  # existing account keeps its password; it gets a notice, not an invite
+    user = repo.find_user(email)
+    # Verified accounts keep their password and get a notice. Anything else (new, or an account that never
+    # verified and so cannot sign in) gets an invite; accepting it sets the password and verifies the account.
+    needs_invite = user is None or user["verification_status"] != "Verified"
+    token = tokens.new_token() if needs_invite else None
+    token_hash = tokens.hash_token(token) if needs_invite else None
+    expires = now + datetime.timedelta(days=mail.INVITE_DAYS) if needs_invite else None
+    activated = None if needs_invite else now
     try:
         with repo.transaction() as cur:
-            if existing is None:
+            if user is None:
                 repo.insert_placeholder_user(cur, email, full_name, _hashed_placeholder_password(), now)
             repo.insert_contributor_subscription(cur, email, admin, now)
             repo.insert_member(cur, email, admin, department, manager_name, manager_email,
@@ -88,12 +102,35 @@ def create_contributor():
     except mysql.connector.IntegrityError:
         raise ApiError(409, "This email is already an Enable contributor.")
 
-    if existing is None:
+    if needs_invite:
         sent = mail.send_invite(email, full_name, token)
     else:
-        sent = mail.send_notice(email, existing["full_name"] or full_name)
+        sent = mail.send_notice(email, user["full_name"] or full_name)
     member = repo.member_for_owner(admin, email)
     return jsonify({"contributor": _contributor_json(member), "emailSent": sent}), 201
+
+
+def _reactivate(member, department, manager_name, manager_email, now):
+    """Same admin re-adds an inactive contributor: subscription back to Active, assessments kept (200)."""
+    email, admin = member["user_email"], g.admin_email
+    user = repo.find_user(email)
+    needs_invite = member["activated_at"] is None or user is None or user["verification_status"] != "Verified"
+    token = tokens.new_token() if needs_invite else None
+    name = (user["full_name"] if user else None) or ""
+    with repo.transaction() as cur:
+        if user is None:
+            repo.insert_placeholder_user(cur, email, name or email, _hashed_placeholder_password(), now)
+        repo.reactivate_contributor_subscription(cur, email, admin, now)
+        repo.update_member_fields(cur, email, admin, department, manager_name, manager_email)
+        if needs_invite:
+            repo.set_invite(cur, email, admin, tokens.hash_token(token),
+                            now + datetime.timedelta(days=mail.INVITE_DAYS))
+    if needs_invite:
+        sent = mail.send_invite(email, name or email, token)
+    else:
+        sent = mail.send_notice(email, name or email)
+    member = repo.member_for_owner(admin, email)
+    return jsonify({"contributor": _contributor_json(member), "emailSent": sent}), 200
 
 
 @enable_bp.route("/admin/contributors/<email>", methods=["PATCH"])
@@ -102,6 +139,9 @@ def update_contributor(email):
     member = _member_or_404(email)
     body = _body()
     full_name = validation.full_name(body["fullName"]) if "fullName" in body else None
+    if full_name is not None and full_name != (member["full_name"] or "") and _pre_existing(member):
+        raise ApiError(409, "This account existed before it was added to Enable, so its name cannot be changed "
+                            "here. The person can update their own name.")
     department = validation.optional_text(body["department"], "Department") if "department" in body else member["department"]
     manager_name = validation.optional_text(body["managerName"], "Manager name") if "managerName" in body else member["manager_name"]
     manager_email = validation.email(body["managerEmail"], "Manager email", required=False) if "managerEmail" in body else member["manager_email"]
@@ -125,6 +165,7 @@ def deactivate_contributor(email):
 
 @enable_bp.route("/admin/contributors/<email>/resend-invite", methods=["POST"])
 @admin_required
+@user_limit("5/hour")
 def resend_invite(email):
     member = _member_or_404(email)
     status = schemas.status_of(member)

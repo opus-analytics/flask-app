@@ -14,11 +14,19 @@ REVIEW_DAYS = 14
 
 
 def frontend_origin() -> str:
-    return (
-        current_app.config.get("FRONTEND_ORIGIN")
-        or os.getenv("FRONTEND_ORIGIN")
-        or DEFAULT_ORIGIN
-    ).rstrip("/")
+    """Public site origin for links. FRONTEND_ORIGIN is a CORS list (comma separated), so it is never used whole.
+
+    Order: FRONTEND_BASE_URL (the same setting app.py uses for its emails), then the first non-empty entry of
+    FRONTEND_ORIGIN, then the default.
+    """
+    base = (os.environ.get("FRONTEND_BASE_URL") or "").strip()
+    if base:
+        return base.rstrip("/")
+    for item in (os.environ.get("FRONTEND_ORIGIN") or "").split(","):
+        origin = item.strip().rstrip("/")
+        if origin:
+            return origin
+    return DEFAULT_ORIGIN
 
 
 def _send(subject: str, to_email: str, html: str) -> bool:

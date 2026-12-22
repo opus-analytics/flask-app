@@ -7,6 +7,7 @@ from flask import g, jsonify, request
 
 from . import analysis, enable_bp, mail, repo, schemas, tokens, validation
 from .auth import contributor_required
+from .limits import user_limit
 from .errors import ApiError
 from .scoring import compute_score
 
@@ -134,6 +135,7 @@ def reassess(assessment_id):
 
 @enable_bp.route("/assessments/<int:assessment_id>/endpoints", methods=["POST"])
 @contributor_required
+@user_limit("20/hour")
 def analyse_endpoint(assessment_id):
     """AI analysis of an uploaded CV/JD and/or pasted job description. Adds a history row; never overwrites the self score."""
     row = _assessment_or_404(assessment_id)
@@ -163,6 +165,7 @@ def analyse_endpoint(assessment_id):
 
 @enable_bp.route("/assessments/<int:assessment_id>/share", methods=["POST"])
 @contributor_required
+@user_limit("10/hour")
 def share_with_manager(assessment_id):
     row = _assessment_or_404(assessment_id)
     body = _body()
@@ -180,6 +183,7 @@ def share_with_manager(assessment_id):
 
 @enable_bp.route("/assessments/<int:assessment_id>/360", methods=["POST"])
 @contributor_required
+@user_limit("10/hour")
 def request_360(assessment_id):
     row = _assessment_or_404(assessment_id)
     body = _body()
