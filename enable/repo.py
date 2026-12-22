@@ -92,8 +92,8 @@ def find_user(email):
 def insert_placeholder_user(cur, email, full_name, password_hash, now):
     """Account for a new contributor. The password is a random bcrypt hash nobody knows; the invite sets the real one."""
     cur.execute(
-        "INSERT INTO users (email, password_hash, full_name, verification_status, created_at) "
-        "VALUES (%s, %s, %s, 'Pending', %s)",
+        "INSERT INTO users (email, password_hash, full_name, user_type, verification_status, created_at) "
+        "VALUES (%s, %s, %s, 'user', 'Pending', %s)",
         (email, password_hash, full_name, now),
     )
 

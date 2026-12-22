@@ -721,3 +721,18 @@ def test_review_requests_are_capped_per_contributor_and_manager_not_per_manager(
     flags = [client.post(f"/api/enable/assessments/{aids[ANN]}/share", json={"email": "mo@corp.test"},
                          headers=headers[ANN]).get_json()["emailSent"] for _ in range(3)]
     assert flags == [True, True, False]   # ANN already used one of its three above
+
+
+def test_overview_pending_reviews_count_only_listed_contributors(client, admin_a, mail_log):
+    create_contributor(client, admin_a, ANN)
+    create_contributor(client, admin_a, BOB, fullName="Bob Lee")
+    ann_h = contributor_headers(client, mail_log, ANN)
+    bob_h = contributor_headers(client, mail_log, BOB)
+    ann_a = client.post("/api/enable/assessments", json=assessment_payload([rating(101, 3)], 5), headers=ann_h).get_json()["id"]
+    bob_a = client.post("/api/enable/assessments", json=assessment_payload([rating(101, 3)], 5), headers=bob_h).get_json()["id"]
+    assert client.post(f"/api/enable/assessments/{ann_a}/share", json={"email": "mo@corp.test"}, headers=ann_h).status_code == 201
+    assert client.post(f"/api/enable/assessments/{bob_a}/share", json={"email": "mo@corp.test"}, headers=bob_h).status_code == 201
+    assert client.get(f"{ADMIN_URL}/overview", headers=admin_a).get_json()["totals"]["pendingReviews"] == 2
+    # Bob is deactivated: his pending review no longer counts, Ann's still does
+    client.delete(f"{ADMIN_URL}/contributors/{BOB}", headers=admin_a)
+    assert client.get(f"{ADMIN_URL}/overview", headers=admin_a).get_json()["totals"]["pendingReviews"] == 1

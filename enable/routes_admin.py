@@ -220,9 +220,12 @@ def overview():
         for m in members
     }
     scored = [c["latestScore"] for c in contributors.values() if c["latestScore"] is not None]
+    # Only reviews of assessments that belong to a listed (active or invited) contributor count.
+    owner_of_assessment = {a["id"]: a["user_email"] for a in assessments}
     pending = sum(
         1 for r in repo.reviews_for_owner(admin)
         if r["submitted_at"] is None and r["expires_at"] > now
+        and owner_of_assessment.get(r["assessment_id"]) in contributors
     )
 
     departments = {}
