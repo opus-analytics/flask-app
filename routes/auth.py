@@ -225,7 +225,7 @@ def login():
             serializable_subscription_names.append(sub.subscription)
         
         #  Sort the subscription names free, Start, Advanced, Enable
-        serializable_subscription_names.sort(key=lambda x: ['Free', 'Start', 'Advance', 'Enable-Contributor', "Motivera"].index(x) if x in ['Free', 'Start', 'Advance', 'Enable-Contributor', "Motivera"] else 100)
+        serializable_subscription_names.sort(key=lambda x: ['Free', 'Start', 'Advance', 'Enable', 'Enable-Contributor', "Motivera"].index(x) if x in ['Free', 'Start', 'Advance', 'Enable', 'Enable-Contributor', "Motivera"] else 100)
         try:
             from user_stats.tracker import record_login
             record_login(user.email, user.user_id)

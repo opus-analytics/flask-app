@@ -523,5 +523,152 @@
    "POST"
   ],
   "endpoint": "update_manager_competency"
+ },
+ {
+  "rule": "/api/enable/admin/contributors",
+  "methods": [
+   "GET"
+  ],
+  "endpoint": "enable.list_contributors"
+ },
+ {
+  "rule": "/api/enable/admin/contributors",
+  "methods": [
+   "POST"
+  ],
+  "endpoint": "enable.create_contributor"
+ },
+ {
+  "rule": "/api/enable/admin/contributors/<email>",
+  "methods": [
+   "DELETE"
+  ],
+  "endpoint": "enable.deactivate_contributor"
+ },
+ {
+  "rule": "/api/enable/admin/contributors/<email>",
+  "methods": [
+   "PATCH"
+  ],
+  "endpoint": "enable.update_contributor"
+ },
+ {
+  "rule": "/api/enable/admin/contributors/<email>/assessments",
+  "methods": [
+   "GET"
+  ],
+  "endpoint": "enable.contributor_assessments"
+ },
+ {
+  "rule": "/api/enable/admin/contributors/<email>/resend-invite",
+  "methods": [
+   "POST"
+  ],
+  "endpoint": "enable.resend_invite"
+ },
+ {
+  "rule": "/api/enable/admin/overview",
+  "methods": [
+   "GET"
+  ],
+  "endpoint": "enable.overview"
+ },
+ {
+  "rule": "/api/enable/assessments",
+  "methods": [
+   "GET"
+  ],
+  "endpoint": "enable.list_assessments"
+ },
+ {
+  "rule": "/api/enable/assessments",
+  "methods": [
+   "POST"
+  ],
+  "endpoint": "enable.create_assessment"
+ },
+ {
+  "rule": "/api/enable/assessments/<int:assessment_id>",
+  "methods": [
+   "GET"
+  ],
+  "endpoint": "enable.get_assessment"
+ },
+ {
+  "rule": "/api/enable/assessments/<int:assessment_id>",
+  "methods": [
+   "PUT"
+  ],
+  "endpoint": "enable.reassess"
+ },
+ {
+  "rule": "/api/enable/assessments/<int:assessment_id>/360",
+  "methods": [
+   "POST"
+  ],
+  "endpoint": "enable.request_360"
+ },
+ {
+  "rule": "/api/enable/assessments/<int:assessment_id>/endpoints",
+  "methods": [
+   "POST"
+  ],
+  "endpoint": "enable.analyse_endpoint"
+ },
+ {
+  "rule": "/api/enable/assessments/<int:assessment_id>/share",
+  "methods": [
+   "POST"
+  ],
+  "endpoint": "enable.share_with_manager"
+ },
+ {
+  "rule": "/api/enable/catalog/job-functions",
+  "methods": [
+   "GET"
+  ],
+  "endpoint": "enable.job_functions"
+ },
+ {
+  "rule": "/api/enable/catalog/job-titles",
+  "methods": [
+   "GET"
+  ],
+  "endpoint": "enable.job_titles"
+ },
+ {
+  "rule": "/api/enable/catalog/skills",
+  "methods": [
+   "GET"
+  ],
+  "endpoint": "enable.skills"
+ },
+ {
+  "rule": "/api/enable/invite/<token>",
+  "methods": [
+   "GET"
+  ],
+  "endpoint": "enable.get_invite"
+ },
+ {
+  "rule": "/api/enable/invite/<token>",
+  "methods": [
+   "POST"
+  ],
+  "endpoint": "enable.accept_invite"
+ },
+ {
+  "rule": "/api/enable/review/<token>",
+  "methods": [
+   "GET"
+  ],
+  "endpoint": "enable.get_review"
+ },
+ {
+  "rule": "/api/enable/review/<token>",
+  "methods": [
+   "POST"
+  ],
+  "endpoint": "enable.submit_review"
  }
 ]

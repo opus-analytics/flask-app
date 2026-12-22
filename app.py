@@ -42,6 +42,8 @@ from versa.translator import translate_many, supported_languages
 from routes.user import user_bp
 from models.surveys import survey_bp
 from riddlex import riddlex_bp
+from enable import enable_bp
+from enable.limits import limiter as enable_limiter
 from connectors import connectors_bp
 from salaries import salaries_bp
 from user_stats import user_stats_bp
@@ -88,12 +90,14 @@ _trusted_proxies = int(os.environ.get("RIDDLEX_TRUSTED_PROXIES") or 1)
 if _trusted_proxies > 0:
     app.wsgi_app = ProxyFix(app.wsgi_app, x_for=_trusted_proxies)
 riddlex_limiter.init_app(app)  # no default limits: only decorated /public/* routes are limited
+enable_limiter.init_app(app)  # Enable /invite and /review: decorated routes only
 
 # Register blueprints
 app.register_blueprint(auth_bp, url_prefix='/api/auth') # Prefix auth routes with /api/auth
 app.register_blueprint(user_bp, url_prefix='/api/user') # Prefix auth routes with /api/auth
 app.register_blueprint(survey_bp, url_prefix='/api/survey') # Prefix survey routes with /api/survey
 app.register_blueprint(riddlex_bp, url_prefix='/api/riddlex')
+app.register_blueprint(enable_bp, url_prefix='/api/enable')
 app.register_blueprint(connectors_bp, url_prefix='/api/connectors')
 app.register_blueprint(salaries_bp, url_prefix='/api/salaries')
 app.register_blueprint(user_stats_bp, url_prefix='/api/user')  # GET /api/user/stats
