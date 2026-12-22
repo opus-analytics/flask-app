@@ -65,13 +65,18 @@ def accept_invite(token):
 
 
 def _review_or_error(token):
-    """Review row for a token, after state checks: 404 unknown, 409 submitted, 410 expired."""
+    """Review row for a token, after state checks: 404 unknown or the contributor / managing admin is no longer
+    active; 409 submitted; 410 expired."""
+    now = _now()
     row = repo.review_by_token_hash(tokens.hash_token(token))
     if row is None:
         raise ApiError(404, INVALID_REVIEW)
+    if (repo.active_subscription(row["user_email"], repo.CONTRIBUTOR_PRODUCT, now) is None
+            or repo.active_subscription(row["owner_email"], repo.ADMIN_PRODUCT, now) is None):
+        raise ApiError(404, INVALID_REVIEW)
     if row["submitted_at"] is not None:
         raise ApiError(409, SUBMITTED_REVIEW)
-    if row["expires_at"] <= _now():
+    if row["expires_at"] <= now:
         raise ApiError(410, EXPIRED_REVIEW)
     return row
 

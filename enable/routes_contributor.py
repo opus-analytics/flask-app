@@ -45,6 +45,17 @@ def _assessment_json(row):
     return schemas.to_assessment(row)
 
 
+DAILY_REVIEW_RECIPIENTS = 30
+
+
+def _check_daily_reviewers(user_email, count, now):
+    """At most 30 review recipients per contributor per 24 hours (share and 360 together)."""
+    used = repo.reviews_requested_since(user_email, now - datetime.timedelta(hours=24))
+    if used + count > DAILY_REVIEW_RECIPIENTS:
+        raise ApiError(429, f"You can ask for at most {DAILY_REVIEW_RECIPIENTS} reviews per day. "
+                            f"You have {max(DAILY_REVIEW_RECIPIENTS - used, 0)} left today.")
+
+
 def _score_or_400(ratings, years):
     try:
         return compute_score([r["rating"] for r in ratings], years)
@@ -172,7 +183,11 @@ def share_with_manager(assessment_id):
     reviewer = validation.email(body.get("email"), "Manager email")
     if reviewer == g.user_email:
         raise ApiError(400, "You cannot ask yourself for a review.")
+    member = repo.member_for_owner(g.owner_email, g.user_email)
+    if member is not None and member["manager_email"] and reviewer != member["manager_email"].lower():
+        raise ApiError(400, f"Share this assessment with your manager, {member['manager_email']}.")
     now = _now()
+    _check_daily_reviewers(g.user_email, 1, now)
     token = tokens.new_token()
     expires = now + datetime.timedelta(days=mail.REVIEW_DAYS)
     with repo.transaction() as cur:
@@ -189,6 +204,7 @@ def request_360(assessment_id):
     body = _body()
     reviewers = validation.reviewer_emails(body.get("emails"), g.user_email)
     now = _now()
+    _check_daily_reviewers(g.user_email, len(reviewers), now)
     expires = now + datetime.timedelta(days=mail.REVIEW_DAYS)
     issued = []
     with repo.transaction() as cur:

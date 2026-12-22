@@ -59,18 +59,41 @@ def list_contributors():
     return jsonify({"count": count, "contributors": contributors}), 200
 
 
+def _stored_email(requested, user):
+    """An existing users row decides the address: the stored spelling is used everywhere; a different account
+    (e.g. an accent-insensitive collation match) is refused."""
+    if user is None:
+        return requested
+    if user["email"].lower() != requested.lower():
+        raise ApiError(409, "This email matches an existing account with a different spelling. "
+                            "Use the account's exact address.")
+    return user["email"]
+
+
+def _prepare_invite_account(cur, email, user, full_name, now):
+    """Before an invite: a new account gets a placeholder password; a non-verified one has its password replaced
+    by a random placeholder and its pending verification token cleared. Verified accounts are never touched."""
+    if user is None:
+        repo.insert_placeholder_user(cur, email, full_name, _hashed_placeholder_password(), now)
+    elif user["verification_status"] != "Verified":
+        repo.reset_unverified_user(cur, email, _hashed_placeholder_password())
+
+
 @enable_bp.route("/admin/contributors", methods=["POST"])
 @admin_required
+@user_limit("60/hour")
 def create_contributor():
     body = _body()
     email = validation.email(body.get("email"))
     full_name = validation.full_name(body.get("fullName"))
     department = validation.optional_text(body.get("department"), "Department")
-    manager_name = validation.optional_text(body.get("managerName"), "Manager name")
+    manager_name = validation.person_name(body.get("managerName"))
     manager_email = validation.email(body.get("managerEmail"), "Manager email", required=False)
     admin = g.admin_email
     now = _now()
 
+    user = repo.find_user(email)
+    email = _stored_email(email, user)
     if email == admin or repo.subscription_products(email, [repo.ADMIN_PRODUCT]):
         raise ApiError(409, "This email belongs to an Enable admin account.")
     owner_of = repo.member_owner(email)
@@ -84,9 +107,8 @@ def create_contributor():
     if repo.subscription_products(email, [repo.CONTRIBUTOR_PRODUCT]):
         raise ApiError(409, "This email already has an Enable-Contributor subscription.")
 
-    user = repo.find_user(email)
-    # Verified accounts keep their password and get a notice. Anything else (new, or an account that never
-    # verified and so cannot sign in) gets an invite; accepting it sets the password and verifies the account.
+    # Verified accounts keep their password and get a notice. Anything else gets an invite; accepting it sets
+    # the password and verifies the account.
     needs_invite = user is None or user["verification_status"] != "Verified"
     token = tokens.new_token() if needs_invite else None
     token_hash = tokens.hash_token(token) if needs_invite else None
@@ -94,8 +116,8 @@ def create_contributor():
     activated = None if needs_invite else now
     try:
         with repo.transaction() as cur:
-            if user is None:
-                repo.insert_placeholder_user(cur, email, full_name, _hashed_placeholder_password(), now)
+            if needs_invite:
+                _prepare_invite_account(cur, email, user, full_name, now)
             repo.insert_contributor_subscription(cur, email, admin, now)
             repo.insert_member(cur, email, admin, department, manager_name, manager_email,
                                token_hash, expires, activated, now)
@@ -114,21 +136,21 @@ def _reactivate(member, department, manager_name, manager_email, now):
     """Same admin re-adds an inactive contributor: subscription back to Active, assessments kept (200)."""
     email, admin = member["user_email"], g.admin_email
     user = repo.find_user(email)
-    needs_invite = member["activated_at"] is None or user is None or user["verification_status"] != "Verified"
+    needs_invite = user is None or user["verification_status"] != "Verified"
     token = tokens.new_token() if needs_invite else None
-    name = (user["full_name"] if user else None) or ""
+    name = (user["full_name"] if user else None) or email
     with repo.transaction() as cur:
-        if user is None:
-            repo.insert_placeholder_user(cur, email, name or email, _hashed_placeholder_password(), now)
+        if needs_invite:
+            _prepare_invite_account(cur, email, user, name, now)
         repo.reactivate_contributor_subscription(cur, email, admin, now)
         repo.update_member_fields(cur, email, admin, department, manager_name, manager_email)
         if needs_invite:
             repo.set_invite(cur, email, admin, tokens.hash_token(token),
                             now + datetime.timedelta(days=mail.INVITE_DAYS))
     if needs_invite:
-        sent = mail.send_invite(email, name or email, token)
+        sent = mail.send_invite(email, name, token)
     else:
-        sent = mail.send_notice(email, name or email)
+        sent = mail.send_notice(email, name)
     member = repo.member_for_owner(admin, email)
     return jsonify({"contributor": _contributor_json(member), "emailSent": sent}), 200
 
@@ -143,7 +165,7 @@ def update_contributor(email):
         raise ApiError(409, "This account existed before it was added to Enable, so its name cannot be changed "
                             "here. The person can update their own name.")
     department = validation.optional_text(body["department"], "Department") if "department" in body else member["department"]
-    manager_name = validation.optional_text(body["managerName"], "Manager name") if "managerName" in body else member["manager_name"]
+    manager_name = validation.person_name(body["managerName"]) if "managerName" in body else member["manager_name"]
     manager_email = validation.email(body["managerEmail"], "Manager email", required=False) if "managerEmail" in body else member["manager_email"]
     with repo.transaction() as cur:
         repo.update_member_fields(cur, member["user_email"], g.admin_email, department, manager_name, manager_email)
@@ -177,6 +199,9 @@ def resend_invite(email):
     token = tokens.new_token()
     expires = _now() + datetime.timedelta(days=mail.INVITE_DAYS)
     with repo.transaction() as cur:
+        user = repo.find_user(member["user_email"])
+        if user is not None and user["verification_status"] != "Verified":
+            repo.reset_unverified_user(cur, member["user_email"], _hashed_placeholder_password())
         repo.set_invite(cur, member["user_email"], g.admin_email, tokens.hash_token(token), expires)
     sent = mail.send_invite(member["user_email"], member["full_name"] or member["user_email"], token)
     return jsonify({"emailSent": sent}), 200

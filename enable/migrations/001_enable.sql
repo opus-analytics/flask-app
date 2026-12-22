@@ -3,7 +3,8 @@
 -- Never put a semicolon inside a comment.
 
 -- Subscription owner must hold a full email address (contributor rows point at the admin's email).
-ALTER TABLE subscription MODIFY owner VARCHAR(255);
+-- Charset and collation are the column's existing ones (production: utf8 / utf8_general_ci, see schema dump).
+ALTER TABLE subscription MODIFY owner VARCHAR(255) CHARACTER SET utf8 COLLATE utf8_general_ci NULL DEFAULT NULL;
 
 -- One row per contributor, keyed by email across all owners (an email can belong to one admin only).
 CREATE TABLE IF NOT EXISTS enable_members (
@@ -61,4 +62,12 @@ CREATE TABLE IF NOT EXISTS enable_reviews (
   comment TEXT NULL,
   created_at DATETIME NOT NULL,
   INDEX idx_enable_reviews_assessment (assessment_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Outbound Enable mail, counted per recipient to cap repeats (no more than 3 per recipient per 24 hours).
+CREATE TABLE IF NOT EXISTS enable_mail_log (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  recipient VARCHAR(255) NOT NULL,
+  created_at DATETIME NOT NULL,
+  INDEX idx_enable_mail_recipient (recipient, created_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

@@ -102,6 +102,15 @@ def set_user_full_name(cur, email, full_name):
     cur.execute("UPDATE users SET full_name=%s WHERE email=%s", (full_name, email))
 
 
+def reset_unverified_user(cur, email, placeholder_hash):
+    """Before an invite to a non-verified account: its old password and pending verification token are dropped."""
+    cur.execute(
+        "UPDATE users SET password_hash=%s, verification_token=NULL, token_expiration=NULL "
+        "WHERE email=%s AND verification_status <> 'Verified'",
+        (placeholder_hash, email),
+    )
+
+
 def set_user_password(cur, email, password_hash):
     """Sets the password and verifies the account (the invite is the verification)."""
     cur.execute(
@@ -142,6 +151,17 @@ def terminate_contributor_subscription(cur, email, owner):
         "WHERE email=%s AND subscription=%s AND owner=%s",
         (email, CONTRIBUTOR_PRODUCT, owner),
     )
+
+
+# --- outbound mail cap --------------------------------------------------------------------------
+
+def mail_sent_since(recipient, since):
+    row = _one("SELECT COUNT(*) AS n FROM enable_mail_log WHERE recipient=%s AND created_at > %s", (recipient, since))
+    return row["n"]
+
+
+def record_mail(cur, recipient, now):
+    cur.execute("INSERT INTO enable_mail_log (recipient, created_at) VALUES (%s, %s)", (recipient, now))
 
 
 # --- contributor members -------------------------------------------------------------------------
@@ -323,6 +343,16 @@ def insert_review(cur, assessment_id, kind, reviewer_email, token_hash, expires_
         (assessment_id, kind, reviewer_email, token_hash, expires_at, now),
     )
     return cur.lastrowid
+
+
+def reviews_requested_since(user_email, since):
+    """Review recipients this contributor has asked for since the given time (all their assessments)."""
+    row = _one(
+        "SELECT COUNT(*) AS n FROM enable_reviews r JOIN enable_assessments a ON a.id=r.assessment_id "
+        "WHERE a.user_email=%s AND r.created_at > %s",
+        (user_email, since),
+    )
+    return row["n"]
 
 
 def reviews_for_assessment(assessment_id):

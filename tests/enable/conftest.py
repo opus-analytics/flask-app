@@ -67,7 +67,8 @@ _CATALOG_SEED = [
     "INSERT IGNORE INTO core_competency (Id, title, `desc`) VALUES (1, 'Communication', 'Speaks clearly'), (101, 'Ownership', 'Owns outcomes')",
 ]
 _TABLES_TO_CLEAR = (
-    "enable_reviews", "enable_assessment_history", "enable_assessments", "enable_members", "users", "subscription",
+    "enable_mail_log", "enable_reviews", "enable_assessment_history", "enable_assessments", "enable_members",
+    "users", "subscription",
 )
 
 
@@ -107,6 +108,8 @@ def mail_log(monkeypatch):
         return True
 
     monkeypatch.setattr(mail, "_send", fake_send)
+    # The per-recipient cap needs the DB; tests that exercise it restore the real function themselves.
+    monkeypatch.setattr(mail, "_cap_allows", lambda recipient, now=None: True)
     return sent
 
 

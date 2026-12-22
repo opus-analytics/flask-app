@@ -9,9 +9,11 @@ import json
 import re
 
 import bcrypt
+import pytest
 
 from types import SimpleNamespace
 
+from enable import mail as mail_mod
 from opus_api.services import llm as llm_module
 
 ADMIN_A = "admin-a@corp.test"
@@ -21,6 +23,8 @@ BOB = "bob@corp.test"
 PASSWORD = "correct-horse-1"
 ADMIN_URL = "/api/enable/admin"
 
+
+REAL_CAP = mail_mod._cap_allows  # the conftest stub is replaced per test; these tests restore the real one
 
 TOKEN_RE = re.compile(r"/enable/(?:invite|review)/([A-Za-z0-9_\-]+)")
 
@@ -333,10 +337,10 @@ def test_manager_review_is_single_use_and_scored_server_side(client, admin_a, ma
     create_contributor(client, admin_a, ANN)
     ann_h = contributor_headers(client, mail_log, ANN)
     aid = client.post("/api/enable/assessments", json=assessment_payload([rating(101, 3)], 5), headers=ann_h).get_json()["id"]
-    r = client.post(f"/api/enable/assessments/{aid}/share", json={"email": "mgr@corp.test"}, headers=ann_h)
+    r = client.post(f"/api/enable/assessments/{aid}/share", json={"email": "mo@corp.test"}, headers=ann_h)
     assert r.status_code == 201
     assert r.get_json()["review"]["status"] == "pending" and r.get_json()["emailSent"] is True
-    token = token_from_mail(mail_log, "mgr@corp.test", "review")
+    token = token_from_mail(mail_log, "mo@corp.test", "review")
     page = client.get(f"/api/enable/review/{token}").get_json()
     assert page["kind"] == "manager" and page["contributorName"] == "Ann Lee" and page["jobTitle"] == "Backend Engineer"
     self_rated = {(s["id"], s["isCore"]): s["selfRating"] for s in page["skills"]}
@@ -355,8 +359,8 @@ def test_expired_review_is_410(client, admin_a, mail_log, db):
     create_contributor(client, admin_a, ANN)
     ann_h = contributor_headers(client, mail_log, ANN)
     aid = client.post("/api/enable/assessments", json=assessment_payload([rating(101, 3)], 5), headers=ann_h).get_json()["id"]
-    client.post(f"/api/enable/assessments/{aid}/share", json={"email": "mgr@corp.test"}, headers=ann_h)
-    token = token_from_mail(mail_log, "mgr@corp.test", "review")
+    client.post(f"/api/enable/assessments/{aid}/share", json={"email": "mo@corp.test"}, headers=ann_h)
+    token = token_from_mail(mail_log, "mo@corp.test", "review")
     set_sql(db, "UPDATE enable_reviews SET expires_at = UTC_TIMESTAMP() - INTERVAL 1 MINUTE")
     assert client.get(f"/api/enable/review/{token}").status_code == 410
     assert client.post(f"/api/enable/review/{token}", json={"ratings": [rating(101, 2)]}).status_code == 410
@@ -414,7 +418,7 @@ def test_submit_review_is_atomic_single_use(app_ctx, client, admin_a, mail_log, 
     create_contributor(client, admin_a, ANN)
     ann_h = contributor_headers(client, mail_log, ANN)
     aid = client.post("/api/enable/assessments", json=assessment_payload([rating(101, 3)], 5), headers=ann_h).get_json()["id"]
-    client.post(f"/api/enable/assessments/{aid}/share", json={"email": "mgr@corp.test"}, headers=ann_h)
+    client.post(f"/api/enable/assessments/{aid}/share", json={"email": "mo@corp.test"}, headers=ann_h)
     review_id = one(db, "SELECT id FROM enable_reviews WHERE assessment_id=%s", (aid,))[0]
     now = __import__("datetime").datetime.utcnow()
     ratings_json = repo.json_dump([{"id": 101, "isCore": False, "rating": 2, "title": "APIs"}])
@@ -431,17 +435,40 @@ def _set_user(db, email, password_hash, status, name):
                 "VALUES (%s, %s, %s, UTC_TIMESTAMP(), %s)", (email, password_hash, status, name))
 
 
-def test_existing_unverified_account_gets_an_invite_and_keeps_its_password(client, admin_a, mail_log, db):
+def test_existing_unverified_account_gets_an_invite_and_its_password_is_replaced(client, admin_a, mail_log, db):
     original = bcrypt.hashpw(b"never-verified-pw", bcrypt.gensalt()).decode()
     _set_user(db, ANN, original, "Pending", "Ann Old")
+    set_sql(db, "UPDATE users SET verification_token='old-verify-token', token_expiration=UTC_TIMESTAMP() + INTERVAL 1 DAY WHERE email=%s", (ANN,))
     r = create_contributor(client, admin_a, ANN)
     assert r.status_code == 201
     assert r.get_json()["contributor"]["status"] == "invited" and r.get_json()["emailSent"] is True
     assert "/enable/invite/" in mail_log[-1]["html"]
-    assert one(db, "SELECT password_hash FROM users WHERE email=%s", (ANN,))[0] == original  # not overwritten
+    stored, token_col, exp_col = one(db, "SELECT password_hash, verification_token, token_expiration FROM users WHERE email=%s", (ANN,))
+    assert stored != original and not bcrypt.checkpw(b"never-verified-pw", stored.encode())   # replaced by a placeholder
+    assert token_col is None and exp_col is None                                              # old verification token gone
     accept_invite(client, mail_log, ANN, password="brand-new-pass-1")
     assert one(db, "SELECT verification_status FROM users WHERE email=%s", (ANN,))[0] == "Verified"
     assert login(client, ANN, password="brand-new-pass-1")
+
+
+def test_verified_existing_account_password_is_never_touched(client, admin_a, mail_log, db):
+    original = bcrypt.hashpw(b"their-own-password", bcrypt.gensalt()).decode()
+    _set_user(db, ANN, original, "Verified", "Ann Old")
+    assert create_contributor(client, admin_a, ANN).status_code == 201
+    assert one(db, "SELECT password_hash FROM users WHERE email=%s", (ANN,))[0] == original
+
+
+def test_stored_email_spelling_is_used_and_accent_collision_is_refused(client, admin_a, mail_log, db):
+    _set_user(db, "Ann.Stored@Corp.test", bcrypt.hashpw(b"x-pass-12", bcrypt.gensalt()).decode(), "Verified", "Ann")
+    r = create_contributor(client, admin_a, "ann.stored@corp.test")       # same address, different case
+    assert r.status_code == 201
+    assert r.get_json()["contributor"]["email"] == "Ann.Stored@Corp.test"
+    assert one(db, "SELECT user_email FROM enable_members WHERE owner_email=%s", (ADMIN_A,))[0] == "Ann.Stored@Corp.test"
+    assert one(db, "SELECT COUNT(*) FROM subscription WHERE email=%s AND subscription='Enable-Contributor'", ("Ann.Stored@Corp.test",))[0] == 1
+    # an accent-insensitive collation would match this to josé@ when asked for jose@; refuse it
+    _set_user(db, "josé@corp.test", bcrypt.hashpw(b"x-pass-12", bcrypt.gensalt()).decode(), "Verified", "Jo")
+    r = create_contributor(client, admin_a, "jose@corp.test")
+    assert r.status_code == 409 and "different spelling" in r.get_json()["message"]
 
 
 def test_same_admin_reactivates_inactive_contributor_and_keeps_assessments(client, admin_a, mail_log, db):
@@ -488,11 +515,11 @@ def test_share_is_limited_to_ten_an_hour_per_user(client, admin_a, mail_log):
     aid = client.post("/api/enable/assessments", json=assessment_payload([rating(101, 3)], 5), headers=ann_h).get_json()["id"]
     bid = client.post("/api/enable/assessments", json=assessment_payload([rating(101, 3)], 5), headers=bob_h).get_json()["id"]
     for i in range(10):
-        assert client.post(f"/api/enable/assessments/{aid}/share", json={"email": f"m{i}@corp.test"}, headers=ann_h).status_code == 201
-    r = client.post(f"/api/enable/assessments/{aid}/share", json={"email": "m99@corp.test"}, headers=ann_h)
+        assert client.post(f"/api/enable/assessments/{aid}/share", json={"email": "mo@corp.test"}, headers=ann_h).status_code == 201
+    r = client.post(f"/api/enable/assessments/{aid}/share", json={"email": "mo@corp.test"}, headers=ann_h)
     assert r.status_code == 429 and r.get_json()["message"].startswith("Too many requests")
     # the limit is per user, so Bob is unaffected
-    assert client.post(f"/api/enable/assessments/{bid}/share", json={"email": "m@corp.test"}, headers=bob_h).status_code == 201
+    assert client.post(f"/api/enable/assessments/{bid}/share", json={"email": "mo@corp.test"}, headers=bob_h).status_code == 201
 
 
 def test_360_is_limited_to_ten_an_hour_per_user(client, admin_a, mail_log):
@@ -550,3 +577,125 @@ def test_legacy_contributor_without_owner_keeps_access_owned_by_itself(client, m
     r = client.post("/api/enable/assessments", json=assessment_payload([rating(101, 3)], 2), headers=h)
     assert r.status_code == 201
     assert one(db, "SELECT owner_email FROM enable_assessments WHERE user_email=%s", (legacy,))[0] == legacy
+
+
+# --- B2: create rate limit and per-recipient mail cap ---------------------------------------------
+
+def test_create_is_limited_to_sixty_an_hour_per_admin(client, admin_a):
+    for _ in range(60):
+        assert client.post(f"{ADMIN_URL}/contributors", json={}, headers=admin_a).status_code == 400
+    assert client.post(f"{ADMIN_URL}/contributors", json={}, headers=admin_a).status_code == 429
+
+
+def test_add_deactivate_add_cannot_mail_one_address_more_than_three_times(client, admin_a, mail_log, monkeypatch):
+    monkeypatch.setattr(mail_mod, "_cap_allows", REAL_CAP)
+    assert create_contributor(client, admin_a, ANN).get_json()["emailSent"] is True          # mail 1
+    for _ in range(2):                                                                        # mails 2 and 3
+        client.delete(f"{ADMIN_URL}/contributors/{ANN}", headers=admin_a)
+        assert create_contributor(client, admin_a, ANN).get_json()["emailSent"] is True
+    client.delete(f"{ADMIN_URL}/contributors/{ANN}", headers=admin_a)
+    r = create_contributor(client, admin_a, ANN)                                              # mail 4: capped
+    assert r.status_code == 200 and r.get_json()["emailSent"] is False
+    assert sum(1 for m in mail_log if m["to"] == ANN) == 3
+
+
+def test_mail_cap_is_per_recipient_and_rolls_over_after_24_hours(app_ctx, client, db, mail_log, monkeypatch):
+    from enable import repo
+
+    monkeypatch.setattr(mail_mod, "_cap_allows", REAL_CAP)
+    for _ in range(3):
+        assert mail_mod.send_notice(BOB, "Bob") is True
+    assert mail_mod.send_notice(BOB, "Bob") is False
+    assert mail_mod.send_notice(ANN, "Ann") is True                                           # other recipients unaffected
+    set_sql(db, "UPDATE enable_mail_log SET created_at = UTC_TIMESTAMP() - INTERVAL 25 HOUR WHERE recipient=%s", (BOB,))
+    assert mail_mod.send_notice(BOB, "Bob") is True                                           # window has rolled over
+    assert repo.mail_sent_since(BOB, __import__("datetime").datetime.utcnow() - __import__("datetime").timedelta(hours=24)) == 1
+
+
+# --- B3: name rules and daily reviewer cap ----------------------------------------------------------
+
+@pytest.mark.parametrize("field,value", [
+    ("fullName", "Ann https://evil.test"),
+    ("fullName", "www.ann.test"),
+    ("fullName", "Ann ://x"),
+    ("fullName", "a" * 81),
+    ("managerName", "Mo www.mo.test"),
+    ("managerName", "m" * 81),
+    ("department", "See http://x.test"),
+])
+def test_names_reject_links_and_overlong_person_names(client, admin_a, field, value):
+    body = {"email": "new@corp.test", "fullName": "Ann Lee", "department": "Eng", "managerName": "Mo"}
+    body[field] = value
+    r = client.post(f"{ADMIN_URL}/contributors", json=body, headers=admin_a)
+    assert r.status_code == 400, r.get_json()
+
+
+def test_full_name_of_exactly_eighty_characters_is_accepted(client, admin_a):
+    r = create_contributor(client, admin_a, ANN, fullName="a" * 80)
+    assert r.status_code == 201
+    assert client.patch(f"{ADMIN_URL}/contributors/{ANN}", json={"managerName": "https://x.test"}, headers=admin_a).status_code == 400
+
+
+def test_reviewer_requests_are_capped_at_thirty_per_contributor_per_day(client, admin_a, mail_log):
+    create_contributor(client, admin_a, ANN)
+    ann_h = contributor_headers(client, mail_log, ANN)
+    aid = client.post("/api/enable/assessments", json=assessment_payload([rating(101, 3)], 5), headers=ann_h).get_json()["id"]
+    for batch in range(3):
+        emails = [f"peer{batch}-{i}@corp.test" for i in range(10)]
+        assert client.post(f"/api/enable/assessments/{aid}/360", json={"emails": emails}, headers=ann_h).status_code == 201
+    r = client.post(f"/api/enable/assessments/{aid}/360", json={"emails": ["late@corp.test"]}, headers=ann_h)
+    assert r.status_code == 429 and "30 reviews per day" in r.get_json()["message"]
+
+
+# --- B4: review pages need the contributor and the managing admin to be active -------------------
+
+def _shared_review(client, admin_a, mail_log):
+    create_contributor(client, admin_a, ANN)
+    ann_h = contributor_headers(client, mail_log, ANN)
+    aid = client.post("/api/enable/assessments", json=assessment_payload([rating(101, 3)], 5), headers=ann_h).get_json()["id"]
+    assert client.post(f"/api/enable/assessments/{aid}/share", json={"email": "mo@corp.test"}, headers=ann_h).status_code == 201
+    return ann_h, token_from_mail(mail_log, "mo@corp.test", "review")
+
+
+def test_review_pages_are_404_once_the_contributor_is_deactivated(client, admin_a, mail_log):
+    _, token = _shared_review(client, admin_a, mail_log)
+    client.delete(f"{ADMIN_URL}/contributors/{ANN}", headers=admin_a)
+    assert client.get(f"/api/enable/review/{token}").status_code == 404
+    assert client.post(f"/api/enable/review/{token}", json={"ratings": [rating(101, 2)]}).status_code == 404
+
+
+def test_review_pages_are_404_once_the_managing_admin_is_inactive(client, admin_a, mail_log, db):
+    _, token = _shared_review(client, admin_a, mail_log)
+    set_sql(db, "UPDATE subscription SET subscription_status='Terminated' WHERE email=%s AND subscription='Enable'", (ADMIN_A,))
+    assert client.get(f"/api/enable/review/{token}").status_code == 404
+    set_sql(db, "UPDATE subscription SET subscription_status='Active' WHERE email=%s AND subscription='Enable'", (ADMIN_A,))
+    assert client.get(f"/api/enable/review/{token}").status_code == 200
+
+
+# --- B5: share goes to the manager on the member row ----------------------------------------------
+
+def test_share_must_target_the_manager_on_the_member_row(client, admin_a, mail_log):
+    create_contributor(client, admin_a, ANN)                                                  # managerEmail mo@corp.test
+    ann_h = contributor_headers(client, mail_log, ANN)
+    aid = client.post("/api/enable/assessments", json=assessment_payload([rating(101, 3)], 5), headers=ann_h).get_json()["id"]
+    r = client.post(f"/api/enable/assessments/{aid}/share", json={"email": "someone@corp.test"}, headers=ann_h)
+    assert r.status_code == 400 and "mo@corp.test" in r.get_json()["message"]
+    assert client.post(f"/api/enable/assessments/{aid}/share", json={"email": "MO@corp.test"}, headers=ann_h).status_code == 201
+
+
+def test_legacy_contributor_without_member_row_can_share_with_anyone(client, make_headers, mail_log, db):
+    legacy = "legacy-share@corp.test"
+    h = make_headers(legacy, subscription="Enable-Contributor")
+    aid = client.post("/api/enable/assessments", json=assessment_payload([rating(101, 3)], 5), headers=h).get_json()["id"]
+    assert client.post(f"/api/enable/assessments/{aid}/share", json={"email": "anyone@corp.test"}, headers=h).status_code == 201
+
+
+def test_reactivating_a_non_verified_existing_account_also_replaces_its_password(client, admin_a, mail_log, db):
+    original = bcrypt.hashpw(b"stale-pass-12", bcrypt.gensalt()).decode()
+    _set_user(db, ANN, original, "Pending", "Ann Old")
+    create_contributor(client, admin_a, ANN)
+    client.delete(f"{ADMIN_URL}/contributors/{ANN}", headers=admin_a)
+    assert create_contributor(client, admin_a, ANN).status_code == 200
+    stored, token_col = one(db, "SELECT password_hash, verification_token FROM users WHERE email=%s", (ANN,))
+    assert stored != original and token_col is None
+    assert "/enable/invite/" in mail_log[-1]["html"]

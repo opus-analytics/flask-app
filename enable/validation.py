@@ -10,6 +10,9 @@ from .errors import ApiError
 
 EMAIL_MAX = 255
 NAME_MAX = 255
+PERSON_NAME_MAX = 80  # full names and manager names
+# Names and free-text labels must not carry links: http(s)://, www., or any "://".
+URL_RE = re.compile(r"(?i)(https?://|www\.|://)")
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 MIN_PASSWORD = 8
 MAX_PASSWORD_BYTES = 72  # bcrypt uses at most 72 bytes; longer input would be silently truncated
@@ -45,12 +48,25 @@ def email(value, label="Email", required=True):
     return text
 
 
+def _no_url(text, label):
+    if URL_RE.search(text):
+        raise ApiError(400, f"{label} cannot contain a web address.")
+    return text
+
+
 def full_name(value, required=True):
-    return _text(value, "Full name", NAME_MAX, required=required)
+    text = _text(value, "Full name", PERSON_NAME_MAX, required=required)
+    return _no_url(text, "Full name") if text else text
+
+
+def person_name(value, label="Manager name"):
+    text = _text(value, label, PERSON_NAME_MAX, required=False)
+    return _no_url(text, label) if text else text
 
 
 def optional_text(value, label, max_len=NAME_MAX):
-    return _text(value, label, max_len, required=False)
+    text = _text(value, label, max_len, required=False)
+    return _no_url(text, label) if text else text
 
 
 def positive_int(value, label):

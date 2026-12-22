@@ -2,15 +2,19 @@
 (email_template.html uses {{ }} everywhere), so names and job titles cannot inject markup.
 Links are built from FRONTEND_ORIGIN; the raw token is only ever in these links.
 """
+import datetime
 import os
 
 from flask import current_app, render_template
 
 from opus_api.services.graph_mailer import AzureGraphMailer
 
+from . import repo
+
 DEFAULT_ORIGIN = "https://opusanalytics.ai"
 INVITE_DAYS = 7
 REVIEW_DAYS = 14
+DAILY_CAP_PER_RECIPIENT = 3  # no more than this many Enable emails to one address in any 24 hours
 
 
 def frontend_origin() -> str:
@@ -37,6 +41,23 @@ def _send(subject: str, to_email: str, html: str) -> bool:
         return False
 
 
+def _cap_allows(recipient: str, now=None) -> bool:
+    """Counts and records one outbound mail for this recipient. False when the 24-hour cap is already used up."""
+    now = now or datetime.datetime.utcnow()
+    if repo.mail_sent_since(recipient, now - datetime.timedelta(hours=24)) >= DAILY_CAP_PER_RECIPIENT:
+        return False
+    with repo.transaction() as cur:
+        repo.record_mail(cur, recipient, now)
+    return True
+
+
+def _gated_send(to_email: str, subject: str, html: str) -> bool:
+    if not _cap_allows(to_email.lower()):
+        current_app.logger.warning("Enable mail skipped: daily cap reached for one recipient")
+        return False
+    return _send(subject, to_email, html)
+
+
 def _render(title, sub_title, message, button, link):
     return render_template(
         "email_template.html",
@@ -60,7 +81,7 @@ def send_invite(to_email: str, full_name: str, token: str) -> bool:
         button="Set Your Password",
         link=link,
     )
-    return _send("Opus Analytics - Set up your Enable account", to_email, html)
+    return _gated_send(to_email, "Opus Analytics - Set up your Enable account", html)
 
 
 def send_notice(to_email: str, full_name: str) -> bool:
@@ -72,7 +93,7 @@ def send_notice(to_email: str, full_name: str) -> bool:
         button="Sign In",
         link=link,
     )
-    return _send("Opus Analytics - Enable access added", to_email, html)
+    return _gated_send(to_email, "Opus Analytics - Enable access added", html)
 
 
 def send_review_request(to_email: str, contributor_name: str, job_title: str, token: str) -> bool:
@@ -89,4 +110,4 @@ def send_review_request(to_email: str, contributor_name: str, job_title: str, to
         button="Give Feedback",
         link=link,
     )
-    return _send("Opus Analytics - Feedback requested on skills", to_email, html)
+    return _gated_send(to_email, "Opus Analytics - Feedback requested on skills", html)
